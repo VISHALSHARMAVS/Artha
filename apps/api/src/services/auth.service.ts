@@ -18,26 +18,6 @@ export class AuthService {
       // 1. Check uniqueness of email
       const existing = UserRepository.findByEmail(cleanEmail);
       if (existing) {
-        // If an account exists without a password (created during Onboarding or WhatsApp), claim it and set password
-        if (!existing.password_hash || existing.password_hash.trim() === '') {
-          const { hash, salt } = Security.hashPassword(dto.password);
-          UserRepository.setPassword(existing.id, hash, salt, dto.full_name);
-          const token = Security.generateToken({
-            userId: existing.id,
-            email: existing.email,
-          });
-          return {
-            user: {
-              id: existing.id,
-              email: existing.email,
-              full_name: dto.full_name || existing.full_name,
-              currency_code: existing.currency_code,
-              created_at: existing.created_at,
-            },
-            token,
-          };
-        }
-
         throw new AppError('An account with this email address already exists. Please sign in.', 409, 'EMAIL_EXISTS');
       }
 
@@ -98,7 +78,7 @@ export class AuthService {
     // Check if account was created without a password (e.g. from Onboarding or WhatsApp linking)
     if (!user.password_hash || user.password_hash.trim() === '') {
       throw new AppError(
-        'This account was created during financial onboarding without a password. Please switch to the "Register" tab to set a password for your account.',
+        'This account does not have a password. Verify your identity through account recovery before accessing it.',
         400,
         'PASSWORD_NOT_SET'
       );
@@ -134,11 +114,4 @@ export class AuthService {
     return user;
   }
 
-  static linkWhatsApp(userId: string, phoneNumber: string): UserRecord {
-    try {
-      return UserRepository.linkPhoneNumber(userId, phoneNumber);
-    } catch (err: any) {
-      throw new AppError(err.message, 400, 'PHONE_LINK_ERROR');
-    }
-  }
 }

@@ -15,8 +15,10 @@ export class StatementController {
 
       res.json({
         success: true,
-        count: candidates.length,
-        candidates,
+        data: {
+          count: candidates.length,
+          candidates,
+        },
       });
     } catch (error) {
       next(error);
@@ -34,8 +36,10 @@ export class StatementController {
 
       res.status(201).json({
         success: true,
-        message: `Successfully imported ${result.imported_count} transactions.`,
-        ...result,
+        data: {
+          message: `Successfully imported ${result.imported_count} transactions.`,
+          ...result,
+        },
       });
     } catch (error) {
       next(error);

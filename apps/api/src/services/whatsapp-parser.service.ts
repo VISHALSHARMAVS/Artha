@@ -7,6 +7,7 @@ import { DashboardService } from './dashboard.service.js';
 import { LoanService } from './loan.service.js';
 import { SplitRepository } from '../repositories/split.repository.js';
 import { SplitService } from './split.service.js';
+import { WhatsAppLinkService } from './whatsapp-link.service.js';
 
 export interface WhatsAppParsedResult {
   success: boolean;
@@ -44,92 +45,39 @@ export class WhatsAppParserService {
       };
     }
 
-    // 1. Check for Account Linking / Re-linking Commands
-    // Supports: "Link Vishal", "Link Vishal Sharma", "link to vishal", "link vishal@artha.me", "LINK", "relink vishal", "connect vishal"
-    const linkMatch = trimmed.match(/^(?:link|connect|login|relink)(?:[:\s\-]+(?:to\s+|account\s+|my\s+account\s+)?(.+))?$/i);
-    let user = UserRepository.findByPhoneNumber(rawSenderPhone);
-
-    if (linkMatch) {
-      let query: string | undefined = linkMatch[1]?.trim();
-      if (query && /^(?:account|my\s+account|to)$/i.test(query)) {
-        query = undefined;
-      }
-
-      let targetUser: UserRecord | null = null;
-      if (query) {
-        // Find existing user by name, full name, or email
-        targetUser = UserRepository.findByNameOrEmail(query);
-        if (!targetUser) {
-          // If no user exists with this name, auto-provision so WhatsApp works instantly
-          targetUser = UserRepository.createFromWhatsApp(query, rawSenderPhone);
-        }
-      } else {
-        // User sent just "LINK" without arguments
-        if (user) {
-          return {
+    // Link requests must be initiated by an authenticated user in the web app and
+    // confirmed by a message from the phone number being linked.
+    const linkCodeMatch = trimmed.match(/^link\s+(\d{6})$/i);
+    if (linkCodeMatch) {
+      const linkedUser = WhatsAppLinkService.confirmFromWhatsApp(rawSenderPhone, linkCodeMatch[1]);
+      return linkedUser
+        ? {
             success: true,
             action: 'HELP',
-            replyMessage: 
-`ℹ️ *WhatsApp Already Connected!*
-
-Your WhatsApp number (*+${rawSenderPhone}*) is currently connected to *${user.full_name}* (${user.email}).
-
-To switch accounts, reply with:
-*LINK <name or email>* (e.g. *Link Vishal*)`,
+            replyMessage: `🎉 *WhatsApp Successfully Linked!*\n\nThis number is now connected to *${linkedUser.full_name}*. You can send expenses and balance requests here.`,
+          }
+        : {
+            success: false,
+            action: 'UNLINKED_USER',
+            replyMessage: '⚠️ That link code is invalid or expired. Start a new link request from your signed-in Artha dashboard.',
           };
-        }
-        const allUsers = UserRepository.findAll();
-        targetUser = allUsers.find(u => u.id === 'usr_artha_demo') || allUsers[0];
-        if (!targetUser) {
-          targetUser = UserRepository.createFromWhatsApp('Artha User', rawSenderPhone);
-        }
-      }
-
-      if (targetUser) {
-        UserRepository.linkPhoneNumber(targetUser.id, rawSenderPhone);
-        return {
-          success: true,
-          action: 'HELP',
-          replyMessage: 
-`🎉 *WhatsApp Successfully Linked!*
-
-Your WhatsApp number (*+${rawSenderPhone}*) is now connected to *${targetUser.full_name}* (${targetUser.email}).
-
-Try sending your first expense now:
-• *"Spent 450 at Starbucks"*
-• *"Petrol 2000"*
-• *"Balance"*`,
-        };
-      }
     }
 
-    // 2. If not a link command and user is not yet linked:
-    if (!user) {
-      const allUsers = UserRepository.findAll();
-      const autoLinkEnabled = process.env.WHATSAPP_AUTO_LINK === 'true';
-      if (autoLinkEnabled && allUsers.length > 0) {
-        const primaryUser = allUsers.find(u => u.id === 'usr_artha_demo') || allUsers[0];
-        UserRepository.linkPhoneNumber(primaryUser.id, rawSenderPhone);
-        user = UserRepository.findById(primaryUser.id)!;
-        console.log(`🔗 Auto-linked incoming WhatsApp +${rawSenderPhone} to user ${user.full_name} (${user.id})`);
-      } else {
-        const defaultUser = allUsers.find(u => u.id === 'usr_artha_demo') || allUsers[0];
-        return {
-          success: false,
-          action: 'UNLINKED_USER',
-          replyMessage: 
-`👋 *Welcome to Artha!*
+    if (/^(?:link|connect|login|relink)\b/i.test(trimmed)) {
+      return {
+        success: false,
+        action: 'UNLINKED_USER',
+        replyMessage: 'To connect WhatsApp, start a link request from your signed-in Artha dashboard, then reply with the six-digit code shown there.',
+      };
+    }
 
-Your WhatsApp number (*+${rawSenderPhone}*) is not yet linked to an Artha account.
-
-*To link in 1 second, reply with:*
-• *LINK <your-name>* (e.g. *Link Vishal*)
-• *LINK <your-email>* (e.g. *LINK ${allUsers[0]?.email || 'aditya@artha.internal'}*)
-• Or reply *LINK* to connect to *${defaultUser?.full_name || 'your account'}*
-
-Or open the web dashboard, go to the *WhatsApp* tab, and click *Link WhatsApp Number*.`,
-        };
-      }
+    const user = UserRepository.findByPhoneNumber(rawSenderPhone);
+    if (!user?.whatsapp_linked) {
+      return {
+        success: false,
+        action: 'UNLINKED_USER',
+        replyMessage: 'This WhatsApp number is not linked to an Artha account. Start a link request from your signed-in Artha dashboard to connect it securely.',
+      };
     }
 
     // 2. Check for Informational & Financial Freedom Commands

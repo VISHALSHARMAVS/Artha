@@ -2,20 +2,10 @@ import crypto from 'node:crypto';
 import { Request, Response } from 'express';
 import { WhatsAppParserService } from '../services/whatsapp-parser.service.js';
 import { AuthService } from '../services/auth.service.js';
+import { WhatsAppLinkService } from '../services/whatsapp-link.service.js';
 import { normalizePhoneNumber } from '../repositories/user.repository.js';
 
-// Cache for processed message IDs to prevent Meta webhook retry duplicates (10 min TTL)
-const processedMessageIds = new Map<string, number>();
-const DEDUP_TTL_MS = 10 * 60 * 1000;
-
-function cleanupOldMessageIds(): void {
-  const now = Date.now();
-  for (const [msgId, timestamp] of processedMessageIds.entries()) {
-    if (now - timestamp > DEDUP_TTL_MS) {
-      processedMessageIds.delete(msgId);
-    }
-  }
-}
+import { getDb, transaction } from '../database/db.js';
 
 export class WhatsAppController {
   /**
@@ -29,8 +19,12 @@ export class WhatsAppController {
     const expectedToken =
       process.env.WHATSAPP_VERIFY_TOKEN ||
       process.env.META_VERIFY_TOKEN ||
-      process.env.META_WA_VERIFY_TOKEN ||
-      'artha_webhook_token';
+      process.env.META_WA_VERIFY_TOKEN;
+
+    if (!expectedToken) {
+      res.status(503).json({ error: 'WhatsApp webhook verification is not configured.' });
+      return;
+    }
 
     if (mode === 'subscribe' && token === expectedToken) {
       console.log('✅ Meta WhatsApp webhook verified successfully.');
@@ -49,12 +43,22 @@ export class WhatsAppController {
       const appSecret = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET;
       const signature = req.headers['x-hub-signature-256'] as string | undefined;
 
-      // Validate cryptographic HMAC signature if app secret is configured
-      if (appSecret && signature) {
-        const rawBody = (req as any).rawBody || JSON.stringify(req.body);
-        const expectedSig = 'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex');
-        if (signature !== expectedSig) {
-          console.warn('⚠️ Webhook signature mismatch from Meta request.');
+      if (!appSecret && process.env.NODE_ENV === 'production') {
+        res.status(503).json({ error: 'WhatsApp webhook signature verification is not configured.' });
+        return;
+      }
+
+      if (appSecret) {
+        const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+        const signatureMatch = signature?.match(/^sha256=([a-f0-9]{64})$/i);
+        if (!rawBody || !signatureMatch) {
+          res.status(401).json({ error: 'Unauthorized: Invalid signature' });
+          return;
+        }
+
+        const expectedSig = crypto.createHmac('sha256', appSecret).update(rawBody).digest();
+        const actualSig = Buffer.from(signatureMatch[1], 'hex');
+        if (!crypto.timingSafeEqual(actualSig, expectedSig)) {
           res.status(401).json({ error: 'Unauthorized: Invalid signature' });
           return;
         }
@@ -62,44 +66,27 @@ export class WhatsAppController {
 
       const body = req.body;
 
-      // Meta sends events in entry[].changes[].value
-      if (body.object === 'whatsapp_business_account' || body.entry) {
-        const entry = body.entry?.[0];
-        const changes = entry?.changes?.[0];
-        const value = changes?.value;
-        const messages = value?.messages;
-
-        if (messages && messages.length > 0) {
-          const msg = messages[0];
-          const from = msg.from; // e.g. "919876543210"
-          const messageText = msg.text?.body;
-          const msgId = msg.id;
-
-          // Deduplication: prevent processing the same Meta message twice
-          if (msgId) {
-            cleanupOldMessageIds();
-            if (processedMessageIds.has(msgId)) {
-              console.log(`ℹ️ Duplicate WhatsApp message ignored (ID: ${msgId})`);
-              res.status(200).json({ status: 'DUPLICATE_IGNORED' });
-              return;
+      let processed = 0;
+      for (const entry of body.entry ?? []) {
+        for (const change of entry.changes ?? []) {
+          for (const msg of change.value?.messages ?? []) {
+            const messageText = msg.text?.body;
+            if (!msg.from || !msg.id || typeof messageText !== 'string' || messageText.length > 2000) continue;
+            const result = transaction(() => {
+              const receipt = getDb().prepare(
+                'INSERT INTO whatsapp_processed_messages (id) VALUES (?) ON CONFLICT (id) DO NOTHING'
+              ).run(msg.id);
+              if (!receipt.changes) return null;
+              return WhatsAppParserService.processIncomingMessage(msg.from, messageText);
+            });
+            if (result) {
+              await WhatsAppController.dispatchWhatsAppCloudMessage(msg.from, result.replyMessage);
+              processed++;
             }
-            processedMessageIds.set(msgId, Date.now());
-          }
-
-          if (from && messageText) {
-            console.log(`📩 Incoming WhatsApp from +${from}: "${messageText}"`);
-            const result = WhatsAppParserService.processIncomingMessage(from, messageText);
-            
-            // If Meta API credentials exist in environment, send reply back via Graph API
-            const dispatchResult = await WhatsAppController.dispatchWhatsAppCloudMessage(from, result.replyMessage);
-
-            res.status(200).json({ status: 'PROCESSED', result, metaDispatch: dispatchResult });
-            return;
           }
         }
       }
-
-      res.status(200).json({ status: 'ACKNOWLEDGED' });
+      res.status(200).json({ status: processed ? 'PROCESSED' : 'ACKNOWLEDGED' });
     } catch (err: any) {
       console.error('❌ Error handling WhatsApp webhook message:', err);
       res.status(500).json({ error: 'Internal server error processing WhatsApp webhook' });
@@ -119,12 +106,13 @@ export class WhatsAppController {
     }
 
     try {
-      const updatedUser = AuthService.linkWhatsApp(userId, phone_number);
-      res.status(200).json({
+      const challenge = WhatsAppLinkService.startChallenge(userId, phone_number);
+      res.set('Cache-Control', 'no-store');
+      res.status(202).json({
         success: true,
         data: {
-          message: 'WhatsApp phone number successfully linked to your Artha ledger.',
-          user: updatedUser,
+          message: `Send LINK ${challenge.verification_code} to your Artha WhatsApp bot from this number within 10 minutes to finish linking.`,
+          ...challenge,
         },
       });
     } catch (err: any) {
@@ -140,36 +128,32 @@ export class WhatsAppController {
 
   /**
    * In-App Interactive WhatsApp Simulator Endpoint.
-   * Enables immediate instant testing without requiring Meta API credentials or buying a SIM.
+   * Runs a simulator message only for the authenticated user's verified linked number.
    */
   static simulateMessage(req: Request, res: Response): void {
     const userId = req.userId;
-    const { message, phone_number } = req.body;
+    const { message } = req.body;
 
     if (!message || typeof message !== 'string') {
       res.status(400).json({ success: false, error: { message: 'message is required.' } });
       return;
     }
 
-    // Determine phone number: either passed explicitly or looked up from authenticated user
-    let senderPhone = phone_number ? normalizePhoneNumber(phone_number) : '';
-    if (!senderPhone && userId) {
-      const user = AuthService.getMe(userId);
-      if (user.phone_number) {
-        senderPhone = user.phone_number;
-      }
+    const user = AuthService.getMe(userId);
+    if (!user.phone_number || !user.whatsapp_linked) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'WHATSAPP_NOT_LINKED', message: 'Link and verify your WhatsApp number before using the simulator.' },
+      });
+      return;
     }
 
-    if (!senderPhone) {
-      senderPhone = '919876543210'; // Default sandbox number
-    }
-
+    const senderPhone = normalizePhoneNumber(user.phone_number);
     const result = WhatsAppParserService.processIncomingMessage(senderPhone, message);
     res.status(200).json({
       success: true,
       data: {
         sender_phone: senderPhone,
-        input_message: message,
         result,
       },
     });
@@ -190,7 +174,7 @@ export class WhatsAppController {
       process.env.META_VERIFY_TOKEN ||
       process.env.META_WA_VERIFY_TOKEN
     );
-    const verifyTokenDisplay = isCustomToken ? '•••••••• (configured in environment)' : 'artha_webhook_token';
+    const verifyTokenDisplay = isCustomToken ? '•••••••• (configured in environment)' : null;
 
     const hasToken = Boolean(
       process.env.META_API_TOKEN ||
@@ -215,6 +199,7 @@ export class WhatsAppController {
       success: true,
       data: {
         phone_number: user.phone_number || null,
+        bot_phone: /^[1-9]\d{7,14}$/.test(process.env.META_WA_DISPLAY_NUMBER || '') ? process.env.META_WA_DISPLAY_NUMBER : null,
         whatsapp_linked: Boolean(user.whatsapp_linked),
         has_api_credentials: hasToken,
         integration_status: integrationStatus,
@@ -253,11 +238,11 @@ export class WhatsAppController {
       process.env.PHONE_NUMBER_ID ||
       '1463067220221626';
 
-    const verifyToken =
+    const verifyTokenConfigured = Boolean(
       process.env.WHATSAPP_VERIFY_TOKEN ||
       process.env.META_VERIFY_TOKEN ||
-      process.env.META_WA_VERIFY_TOKEN ||
-      'artha_webhook_token';
+      process.env.META_WA_VERIFY_TOKEN
+    );
 
     if (!token) {
       res.status(200).json({
@@ -265,27 +250,26 @@ export class WhatsAppController {
         message: 'No Meta token configured in environment variables. Set META_API_TOKEN on Render.',
         tokenConfigured: false,
         phoneId,
-        verifyToken,
+        verifyTokenConfigured,
       });
       return;
     }
 
     try {
-      const metaRes = await fetch(`https://graph.facebook.com/v21.0/${phoneId}?access_token=${token}`);
-      const metaData = await metaRes.json();
+      const metaRes = await fetch(`https://graph.facebook.com/v21.0/${phoneId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      await metaRes.arrayBuffer();
 
       const isTokenValid = metaRes.ok;
       res.status(200).json({
         status: isTokenValid ? 'HEALTHY' : 'TOKEN_INVALID',
         tokenConfigured: true,
-        tokenPrefix: token.slice(0, 8) + '...' + token.slice(-4),
-        tokenLength: token.length,
         phoneId,
-        verifyToken,
-        metaGraphResponse: metaData,
+        verifyTokenConfigured,
         message: isTokenValid
           ? '✅ Meta Cloud API connection verified and active!'
-          : `❌ Meta API rejected token: ${metaData?.error?.message || 'Invalid Token'}`,
+          : '❌ Meta API rejected the configured credentials.',
       });
     } catch (err: any) {
       res.status(500).json({

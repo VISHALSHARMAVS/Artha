@@ -1,19 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { api, DashboardOverview, Account, Category, AuthUser } from './lib/api.js';
 import { Sidebar, NavigationTab } from './components/Sidebar.js';
-import { DashboardView } from './features/DashboardView.js';
-import { TransactionsView } from './features/TransactionsView.js';
-import { SplitsView } from './features/SplitsView.js';
-import { AccountsView } from './features/AccountsView.js';
-import { BudgetsView } from './features/BudgetsView.js';
-import { LoansView } from './features/LoansView.js';
-import { ReportsView } from './features/ReportsView.js';
-import { WhatsAppView } from './features/WhatsAppView.js';
-import { LandingPageView } from './features/LandingPageView.js';
-import { AuthModal } from './features/AuthModal.js';
-import { QuickAddModal } from './components/QuickAddModal.js';
-import { AddTransactionModal } from './components/AddTransactionModal.js';
-import { OnboardingModal } from './components/OnboardingModal.js';
+
+const DashboardView = lazy(() => import('./features/DashboardView.js').then((module) => ({ default: module.DashboardView })));
+const TransactionsView = lazy(() => import('./features/TransactionsView.js').then((module) => ({ default: module.TransactionsView })));
+const SplitsView = lazy(() => import('./features/SplitsView.js').then((module) => ({ default: module.SplitsView })));
+const AccountsView = lazy(() => import('./features/AccountsView.js').then((module) => ({ default: module.AccountsView })));
+const BudgetsView = lazy(() => import('./features/BudgetsView.js').then((module) => ({ default: module.BudgetsView })));
+const LoansView = lazy(() => import('./features/LoansView.js').then((module) => ({ default: module.LoansView })));
+const ReportsView = lazy(() => import('./features/ReportsView.js').then((module) => ({ default: module.ReportsView })));
+const WhatsAppView = lazy(() => import('./features/WhatsAppView.js').then((module) => ({ default: module.WhatsAppView })));
+const LandingPageView = lazy(() => import('./features/LandingPageView.js').then((module) => ({ default: module.LandingPageView })));
+const AuthModal = lazy(() => import('./features/AuthModal.js').then((module) => ({ default: module.AuthModal })));
+const QuickAddModal = lazy(() => import('./components/QuickAddModal.js').then((module) => ({ default: module.QuickAddModal })));
+const AddTransactionModal = lazy(() => import('./components/AddTransactionModal.js').then((module) => ({ default: module.AddTransactionModal })));
+const OnboardingModal = lazy(() => import('./components/OnboardingModal.js').then((module) => ({ default: module.OnboardingModal })));
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<NavigationTab>(() => {
@@ -66,18 +67,32 @@ export const App: React.FC = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const openOnboardingIfNeeded = async (authenticatedUser: AuthUser) => {
+    const onboardingKey = `artha_onboarded_${authenticatedUser.id}`;
+    try {
+      const setup = await api.getOnboardingCurrent();
+      const hasCompletedSetup = Boolean(setup?.account && setup?.salary_profile);
+      if (hasCompletedSetup) {
+        localStorage.setItem(onboardingKey, 'true');
+      }
+      setIsOnboardingOpen(!hasCompletedSetup);
+    } catch {
+      setIsOnboardingOpen(localStorage.getItem(onboardingKey) !== 'true');
+    }
+  };
+
   const checkAuth = async () => {
     const token = localStorage.getItem('artha_token');
     if (!token) return;
     try {
       const u = await api.getMe();
       setUser(u);
-      // Auto-open onboarding if user has not completed onboarding yet
-      const hasOnboarded = localStorage.getItem(`artha_onboarded_${u.id}`);
-      if (!hasOnboarded) {
-        setIsOnboardingOpen(true);
+      await openOnboardingIfNeeded(u);
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 401)) {
+        setOverviewError('Could not restore your session. Please retry when the connection is available.');
+        return;
       }
-    } catch {
       localStorage.removeItem('artha_token');
       setUser(null);
     }
@@ -151,18 +166,20 @@ export const App: React.FC = () => {
 
   if (currentTab === 'landing') {
     return (
-      <LandingPageView
-        onOpenApp={() => {
-          localStorage.setItem('artha_visited', 'true');
-          setCurrentTab('dashboard');
-        }}
-        onOpenWhatsApp={() => {
-          localStorage.setItem('artha_visited', 'true');
-          setCurrentTab('whatsapp');
-        }}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-[#181818]" />}>
+        <LandingPageView
+          onOpenApp={() => {
+            localStorage.setItem('artha_visited', 'true');
+            setCurrentTab('dashboard');
+          }}
+          onOpenWhatsApp={() => {
+            localStorage.setItem('artha_visited', 'true');
+            setCurrentTab('whatsapp');
+          }}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
     );
   }
 
@@ -183,116 +200,127 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 px-4 sm:px-8 py-6 lg:py-8 max-w-7xl overflow-y-auto">
-        {currentTab === 'dashboard' && (
-          <DashboardView
-            overview={overview}
-            loading={loading}
-            error={overviewError}
-            onRetry={refreshAllData}
-            onQuickAdd={() => setIsQuickAddOpen(true)}
-            onAddTransaction={() => setIsAddTxOpen(true)}
-            onNavigateTab={setCurrentTab}
-            onStartOnboarding={() => setIsOnboardingOpen(true)}
-          />
-        )}
+        <Suspense fallback={<div className="min-h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" aria-label="Loading view" />}>
+          {currentTab === 'dashboard' && (
+            <DashboardView
+              overview={overview}
+              loading={loading}
+              error={overviewError}
+              onRetry={refreshAllData}
+              onQuickAdd={() => setIsQuickAddOpen(true)}
+              onAddTransaction={() => setIsAddTxOpen(true)}
+              onNavigateTab={setCurrentTab}
+              onStartOnboarding={() => setIsOnboardingOpen(true)}
+            />
+          )}
 
-        {currentTab === 'transactions' && (
-          <TransactionsView
-            onAddTransaction={() => setIsAddTxOpen(true)}
-            accounts={accounts}
-            categories={categories}
-            onRefresh={refreshAllData}
-            refreshTrigger={dataVersion}
-          />
-        )}
+          {currentTab === 'transactions' && (
+            <TransactionsView
+              onAddTransaction={() => setIsAddTxOpen(true)}
+              accounts={accounts}
+              categories={categories}
+              onRefresh={refreshAllData}
+              refreshTrigger={dataVersion}
+            />
+          )}
 
-        {currentTab === 'splits' && (
-          <SplitsView
-            accounts={accounts}
-            onRefresh={refreshAllData}
-            onRecordSplit={() => setIsAddTxOpen(true)}
-          />
-        )}
+          {currentTab === 'splits' && (
+            <SplitsView
+              accounts={accounts}
+              onRefresh={refreshAllData}
+              onRecordSplit={() => setIsAddTxOpen(true)}
+            />
+          )}
 
-        {currentTab === 'whatsapp' && (
-          <WhatsAppView
-            onTransactionLogged={refreshAllData}
-          />
-        )}
+          {currentTab === 'whatsapp' && (
+            <WhatsAppView
+              onTransactionLogged={refreshAllData}
+            />
+          )}
 
-        {currentTab === 'accounts' && (
-          <AccountsView
-            accounts={accounts}
-            onRefresh={refreshAllData}
-          />
-        )}
+          {currentTab === 'accounts' && (
+            <AccountsView
+              accounts={accounts}
+              onRefresh={refreshAllData}
+            />
+          )}
 
-        {currentTab === 'budgets' && (
-          <BudgetsView
-            categories={categories}
-          />
-        )}
+          {currentTab === 'budgets' && (
+            <BudgetsView
+              categories={categories}
+            />
+          )}
 
-        {currentTab === 'loans' && (
-          <LoansView
-            accounts={accounts}
-          />
-        )}
+          {currentTab === 'loans' && (
+            <LoansView
+              accounts={accounts}
+            />
+          )}
 
-        {currentTab === 'reports' && (
-          <ReportsView
-            overview={overview}
-          />
-        )}
+          {currentTab === 'reports' && (
+            <ReportsView
+              overview={overview}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Auth Modal (Multi-User) */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        onSuccess={(u) => {
-          setUser(u);
-          refreshAllData();
-          // Immediately show financial onboarding upon login/registration
-          setIsOnboardingOpen(true);
-        }}
-      />
+      <Suspense fallback={null}>
+        {isAuthOpen && (
+          <AuthModal
+            isOpen={isAuthOpen}
+            onClose={() => setIsAuthOpen(false)}
+            onSuccess={(u) => {
+              setUser(u);
+              refreshAllData();
+              void openOnboardingIfNeeded(u);
+            }}
+          />
+        )}
 
-      {/* Quick Add Modal (Journey B) */}
-      <QuickAddModal
-        isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
-        onSuccess={refreshAllData}
-        accounts={accounts}
-        onCreateAccount={() => {
-          setIsQuickAddOpen(false);
-          setCurrentTab('accounts');
-        }}
-      />
+        {/* Quick Add Modal (Journey B) */}
+        {isQuickAddOpen && (
+          <QuickAddModal
+            isOpen={isQuickAddOpen}
+            onClose={() => setIsQuickAddOpen(false)}
+            onSuccess={refreshAllData}
+            accounts={accounts}
+            onCreateAccount={() => {
+              setIsQuickAddOpen(false);
+              setCurrentTab('accounts');
+            }}
+          />
+        )}
 
-      {/* Comprehensive Add Transaction Modal */}
-      <AddTransactionModal
-        isOpen={isAddTxOpen}
-        onClose={() => setIsAddTxOpen(false)}
-        onSuccess={refreshAllData}
-        accounts={accounts}
-        categories={categories}
-        onCreateAccount={() => {
-          setIsAddTxOpen(false);
-          setCurrentTab('accounts');
-        }}
-      />
+        {/* Comprehensive Add Transaction Modal */}
+        {isAddTxOpen && (
+          <AddTransactionModal
+            isOpen={isAddTxOpen}
+            onClose={() => setIsAddTxOpen(false)}
+            onSuccess={refreshAllData}
+            accounts={accounts}
+            categories={categories}
+            onCreateAccount={() => {
+              setIsAddTxOpen(false);
+              setCurrentTab('accounts');
+            }}
+          />
+        )}
 
-      {/* Onboarding Wizard Modal (Journey A) */}
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onClose={() => setIsOnboardingOpen(false)}
-        currentUser={user}
-        onComplete={() => {
-          refreshAllData();
-          setCurrentTab('dashboard');
-        }}
-      />
+        {/* Onboarding Wizard Modal (Journey A) */}
+        {isOnboardingOpen && (
+          <OnboardingModal
+            isOpen={isOnboardingOpen}
+            onClose={() => setIsOnboardingOpen(false)}
+            currentUser={user}
+            onComplete={() => {
+              refreshAllData();
+              setCurrentTab('dashboard');
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

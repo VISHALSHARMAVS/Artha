@@ -174,12 +174,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ accounts, onRefresh 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-4 bg-white dark:bg-[#1F1F1F] border border-slate-200 dark:border-[#313131] rounded-lg shadow-card">
               <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Total Liquid Capital in Banks
+                Total Liquid Assets
               </span>
               <div className="text-2xl font-bold text-slate-900 dark:text-white tnum mt-1">
                 {formatPaise(liquidTotal, { includeDecimals: false })}
               </div>
-              <span className="text-xs text-slate-400">Excludes uncleared credit card dues</span>
+              <span className="text-xs text-slate-400">Available bank and cash balances, before credit card dues</span>
             </div>
 
             <div className="p-4 bg-white dark:bg-[#1F1F1F] border border-slate-200 dark:border-[#313131] rounded-lg shadow-card">

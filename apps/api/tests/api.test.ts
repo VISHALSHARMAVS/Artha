@@ -1,5 +1,6 @@
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert';
+import { readFile } from 'node:fs/promises';
 import { DashboardService } from '../src/services/dashboard.service.js';
 import { TransactionService } from '../src/services/transaction.service.js';
 import { TransactionRepository } from '../src/repositories/transaction.repository.js';
@@ -12,8 +13,18 @@ import { SplitService } from '../src/services/split.service.js';
 import { PdfStatementService } from '../src/services/pdf-statement.service.js';
 import { OnboardingService } from '../src/services/onboarding.service.js';
 import { DEFAULT_USER_ID } from '../src/middleware/auth.js';
+import { runSeed } from '../src/database/seed.js';
+
+const currentLocalDate = () => {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+};
 
 describe('Artha Layered Backend Integration Tests', () => {
+  before(() => runSeed());
+
   test('Dashboard Service answers the 5 Core Questions', () => {
     const overview = DashboardService.getOverview(DEFAULT_USER_ID);
 
@@ -154,7 +165,7 @@ describe('Artha Layered Backend Integration Tests', () => {
       type: 'EXPENSE',
       amount_paise: 50000,
       description: 'Original Tea Expense',
-      transaction_date: '2026-11-20',
+      transaction_date: currentLocalDate(),
     }, DEFAULT_USER_ID);
 
     assert.strictEqual(tx.amount_paise, 50000);
@@ -238,7 +249,7 @@ describe('Artha Layered Backend Integration Tests', () => {
       type: 'EXPENSE',
       amount_paise: 300000,
       description: 'Team Dinner Split',
-      transaction_date: '2026-11-20',
+      transaction_date: currentLocalDate(),
       is_split: true,
       personal_share_paise: 100000,
       splits: [
@@ -342,6 +353,23 @@ describe('Artha Layered Backend Integration Tests', () => {
 
     const restoredAcc = AccountService.getAccount(acc.id, DEFAULT_USER_ID);
     assert.strictEqual(restoredAcc.balance_paise, initialBal, 'Account balance must be cleanly restored');
+  });
+
+  test('Statement parser excludes the closing-balance footer from the preceding transaction', async () => {
+    const pdf = await readFile(new URL('./fixtures/synthetic-statement.pdf', import.meta.url));
+    const candidates = await PdfStatementService.parseStatementPdf(
+      pdf.toString('base64'),
+      undefined,
+      DEFAULT_USER_ID
+    );
+
+    assert.strictEqual(candidates.length, 2);
+    const refund = candidates.find((candidate) => candidate.clean_description === 'Synthetic Test Refund');
+    assert.ok(refund, `Refund narration should remain clean: ${JSON.stringify(candidates.map((candidate) => ({ raw: candidate.raw_description, clean: candidate.clean_description })))}`);
+    assert.doesNotMatch(refund.raw_description, /closing balance|all names|page 1/i);
+    const suggestedCategory = CategoryService.getCategoriesForUser(DEFAULT_USER_ID)
+      .find((category) => category.name === refund.category_name);
+    assert.strictEqual(suggestedCategory?.type, 'INCOME');
   });
 
   test('Financial setup idempotency: re-running setup updates salary and obligations without duplicate salary entries or accounts', () => {

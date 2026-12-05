@@ -20,7 +20,7 @@ export class PostgresService {
 
       this.pool = new Pool({
         connectionString,
-        ssl: isLocal ? false : { rejectUnauthorized: false },
+        ssl: isLocal ? false : true,
         max: 10,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 5000,

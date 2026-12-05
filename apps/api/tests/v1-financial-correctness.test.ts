@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert';
 import { Money, SafeToSpendCalculator } from '@artha/domain';
 import { ReportService } from '../src/services/report.service.js';
@@ -6,8 +6,11 @@ import { SplitService } from '../src/services/split.service.js';
 import { WhatsAppParserService } from '../src/services/whatsapp-parser.service.js';
 import { UserRepository } from '../src/repositories/user.repository.js';
 import { DEFAULT_USER_ID } from '../src/middleware/auth.js';
+import { runSeed } from '../src/database/seed.js';
 
 describe('Artha V1 — Financial Correctness & Production Readiness Test Suite', () => {
+  before(() => runSeed());
+
   // Test Suite 1: Money and Currency Verbalization
   describe('Money & Indian Currency Verbalization', () => {
     test('Converts numeric paise into accurate Indian English verbalization', () => {

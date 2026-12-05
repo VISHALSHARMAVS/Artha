@@ -28,7 +28,12 @@ export class BudgetRepository {
         c.name as category_name,
         c.icon_name as category_icon,
         c.color_hex as category_color,
-        COALESCE(SUM(t.amount_paise), 0) as spent_paise
+        COALESCE(SUM(
+          CASE
+            WHEN t.is_split = 1 THEN COALESCE(t.personal_share_paise, t.amount_paise)
+            ELSE t.amount_paise
+          END
+        ), 0) as spent_paise
       FROM budgets b
       JOIN categories c ON c.id = b.category_id
       LEFT JOIN transactions t ON t.category_id = b.category_id 
@@ -37,7 +42,7 @@ export class BudgetRepository {
         AND t.transaction_date >= ?
         AND t.transaction_date <= ?
       WHERE b.user_id = ? AND b.month_year = ?
-      GROUP BY b.id
+      GROUP BY b.id, c.id
       ORDER BY b.limit_paise DESC
     `).all(start, end, userId, monthYear) as unknown as BudgetRecord[];
 

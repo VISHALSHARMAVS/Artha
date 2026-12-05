@@ -151,10 +151,14 @@ export class TransactionRepository {
       LIMIT ? OFFSET ?
     `).all(...sqlParams, limit, offset) as unknown as TransactionRecord[];
 
-    for (const r of rows) {
-      if (r.is_split) {
-        r.splits = db.prepare('SELECT * FROM split_receivables WHERE transaction_id = ? ORDER BY created_at ASC').all(r.id) as unknown as SplitReceivable[];
-      }
+    const splitRows = rows.filter(row => row.is_split);
+    if (splitRows.length) {
+      const byId = new Map(splitRows.map(row => [row.id, row]));
+      for (const row of splitRows) row.splits = [];
+      const placeholders = splitRows.map(() => '?').join(', ');
+      const splits = db.prepare(`SELECT * FROM split_receivables WHERE transaction_id IN (${placeholders}) ORDER BY created_at ASC`)
+        .all(...byId.keys()) as unknown as SplitReceivable[];
+      for (const split of splits) byId.get(split.transaction_id)?.splits?.push(split);
     }
 
     return { transactions: rows, total };
@@ -417,17 +421,17 @@ export class TransactionRepository {
 
     const rows = db.prepare(`
       SELECT 
-        c.id as categoryId,
-        c.name as categoryName,
-        c.icon_name as iconName,
-        c.color_hex as colorHex,
-        SUM(COALESCE(t.personal_share_paise, t.amount_paise)) as totalPaise,
-        COUNT(t.id) as transactionCount
+        c.id as "categoryId",
+        c.name as "categoryName",
+        c.icon_name as "iconName",
+        c.color_hex as "colorHex",
+        SUM(COALESCE(t.personal_share_paise, t.amount_paise)) as "totalPaise",
+        COUNT(t.id) as "transactionCount"
       FROM transactions t
       JOIN categories c ON c.id = t.category_id
       WHERE t.user_id = ? AND t.type = 'EXPENSE' AND t.transaction_date >= ? AND t.transaction_date <= ?
       GROUP BY c.id
-      ORDER BY totalPaise DESC
+      ORDER BY "totalPaise" DESC
     `).all(userId, start, end) as any[];
 
     return rows;

@@ -5,11 +5,11 @@
   "type": "module",
   "main": "src/server.ts",
   "scripts": {
-    "build": "tsc && node -e \"import fs from 'node:fs'; fs.copyFileSync('src/database/schema.sql', 'dist/database/schema.sql');\"",
+    "build": "tsc && node -e \"import fs from 'node:fs'; for (const file of ['schema.sql','postgres-worker.mjs']) fs.copyFileSync('src/database/'+file, 'dist/database/'+file);\"",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "seed": "tsx src/database/seed.ts",
-    "test": "tsx --test --test-concurrency=1 tests/*.test.ts"
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "@artha/domain": "*",

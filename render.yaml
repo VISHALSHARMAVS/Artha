@@ -26,4 +26,6 @@ services:
       - key: META_WA_ACCESS_TOKEN
         sync: false
       - key: META_WA_VERIFY_TOKEN
-        value: artha_webhook_token
+        sync: false
+      - key: META_APP_SECRET
+        sync: false

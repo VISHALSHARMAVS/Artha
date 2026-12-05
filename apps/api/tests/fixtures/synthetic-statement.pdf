@@ -1,0 +1,49 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Length 861 >>
+stream
+BT /F1 22 Tf 52 738 Td (SYNTHETIC BANK) Tj ET
+BT /F1 13 Tf 52 712 Td (Account statement - test data only) Tj ET
+BT /F1 11 Tf 52 682 Td (Account: UI Test Savings Account) Tj ET
+BT /F1 11 Tf 52 664 Td (Statement period: 01-Dec-2026 to 03-Dec-2026) Tj ET
+BT /F1 11 Tf 52 646 Td (Opening balance \(INR\): 109577.00) Tj ET
+0.35 w 52 625 m 560 625 l S
+BT /F2 9 Tf 52 602 Td (DATE         DESCRIPTION                    DEBIT \(INR\)  CREDIT \(INR\)) Tj ET
+0.25 w 52 590 m 560 590 l S
+BT /F2 9 Tf 52 568 Td (02-Dec-2026  Synthetic Test Coffee             250.00          -) Tj ET
+BT /F2 9 Tf 52 548 Td (03-Dec-2026  Synthetic Test Refund               -           50.00) Tj ET
+0.25 w 52 530 m 560 530 l S
+BT /F1 11 Tf 52 508 Td (Closing balance \(INR\): 109377.00) Tj ET
+BT /F1 9 Tf 52 466 Td (All names, balances, and transactions on this page are fabricated.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000000327 00000 n 
+0000000395 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1306
+%%EOF

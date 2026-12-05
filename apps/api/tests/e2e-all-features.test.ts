@@ -1,6 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert';
 import { Security } from '../src/lib/security.js';
+import { WhatsAppLinkService } from '../src/services/whatsapp-link.service.js';
 import app from '../src/server.js';
 import type { Server } from 'node:http';
 
@@ -349,10 +350,17 @@ describe('Artha Comprehensive End-to-End Feature & Authentication Audit', () => 
       phone_number: testUserPhone,
     }, userToken);
 
-    assert.strictEqual(linkRes.status, 200);
+    assert.strictEqual(linkRes.status, 202);
     assert.ok(linkRes.body.success);
-    assert.strictEqual(linkRes.body.data.user.phone_number, testUserPhone);
-    assert.strictEqual(linkRes.body.data.user.whatsapp_linked, 1);
+    assert.strictEqual(linkRes.body.data.phone_number, testUserPhone);
+    assert.match(linkRes.body.data.verification_code, /^\d{6}$/);
+
+    // The number remains unlinked until the person with that phone sends the code.
+    const wrongPhoneConfirm = WhatsAppLinkService.confirmFromWhatsApp('919999999999', linkRes.body.data.verification_code);
+    assert.strictEqual(wrongPhoneConfirm, null);
+    const linkedUser = WhatsAppLinkService.confirmFromWhatsApp(testUserPhone, linkRes.body.data.verification_code);
+    assert.strictEqual(linkedUser?.id, userId);
+    assert.strictEqual(linkedUser?.whatsapp_linked, 1);
 
     // Check status endpoint
     const statusRes = await request('GET', '/api/v1/whatsapp/status', null, userToken);
@@ -368,8 +376,8 @@ describe('Artha Comprehensive End-to-End Feature & Authentication Audit', () => 
     // 13a. Message: "Spent 1200 at Barbeque Nation"
     const wa1 = await request('POST', '/api/v1/whatsapp/simulate', {
       message: 'Spent 1200 at Barbeque Nation',
-      phone_number: testUserPhone,
-    });
+      phone_number: '919999999999',
+    }, userToken);
     assert.strictEqual(wa1.status, 200);
     assert.strictEqual(wa1.body.data.result.action, 'TRANSACTION_RECORDED');
     assert.strictEqual(wa1.body.data.result.transaction.amountPaise, 120000);
@@ -378,8 +386,7 @@ describe('Artha Comprehensive End-to-End Feature & Authentication Audit', () => 
     // 13b. Message: "Petrol 2000"
     const wa2 = await request('POST', '/api/v1/whatsapp/simulate', {
       message: 'Petrol 2000',
-      phone_number: testUserPhone,
-    });
+    }, userToken);
     assert.strictEqual(wa2.status, 200);
     assert.strictEqual(wa2.body.data.result.action, 'TRANSACTION_RECORDED');
     assert.strictEqual(wa2.body.data.result.transaction.amountPaise, 200000);
@@ -388,8 +395,7 @@ describe('Artha Comprehensive End-to-End Feature & Authentication Audit', () => 
     // 13c. Conversational Query: "Balance"
     const wa3 = await request('POST', '/api/v1/whatsapp/simulate', {
       message: 'Balance',
-      phone_number: testUserPhone,
-    });
+    }, userToken);
     assert.strictEqual(wa3.status, 200);
     assert.strictEqual(wa3.body.data.result.action, 'BALANCE_CHECK');
     assert.ok(wa3.body.data.result.replyMessage.includes('Safe to Spend'));

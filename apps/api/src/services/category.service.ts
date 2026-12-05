@@ -19,7 +19,11 @@ export class CategoryService {
    * Smart Category Suggestion Engine (Journey B).
    * Analyzes merchant name or description using deterministic keyword and phonetic maps.
    */
-  static suggestCategory(description: string, userId: string): CategoryRecord | null {
+  static suggestCategory(
+    description: string,
+    userId: string,
+    preferredType?: 'INCOME' | 'EXPENSE'
+  ): CategoryRecord | null {
     const text = description.toLowerCase().trim();
     if (!text) return null;
 
@@ -164,14 +168,15 @@ export class CategoryService {
     for (const rule of rules) {
       if (rule.keywords.some((kw) => matchesKeyword(text, kw))) {
         const found = categories.find((c) => c.name.toLowerCase() === rule.categoryMatch.toLowerCase());
-        if (found) return found;
+        if (found && (!preferredType || found.type === preferredType)) return found;
       }
     }
 
-    // Fallback: look for general 'Other Expenses' or first expense category
-    const defaultExpense = categories.find((c) => c.type === 'EXPENSE' && c.name.toLowerCase().includes('other')) 
-      || categories.find((c) => c.type === 'EXPENSE');
+    // Keep statement suggestions aligned with the detected movement direction.
+    const fallbackType = preferredType ?? 'EXPENSE';
+    const defaultCategory = categories.find((c) => c.type === fallbackType && c.name.toLowerCase().includes('other'))
+      || categories.find((c) => c.type === fallbackType);
 
-    return defaultExpense || null;
+    return defaultCategory || null;
   }
 }

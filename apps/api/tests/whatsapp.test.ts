@@ -1,11 +1,16 @@
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert';
 import { WhatsAppParserService } from '../src/services/whatsapp-parser.service.js';
 import { AuthService } from '../src/services/auth.service.js';
 import { AccountService } from '../src/services/account.service.js';
 import { DashboardService } from '../src/services/dashboard.service.js';
+import { UserRepository } from '../src/repositories/user.repository.js';
+import { WhatsAppLinkService } from '../src/services/whatsapp-link.service.js';
+import { runSeed } from '../src/database/seed.js';
 
 describe('WhatsApp Conversational Expense Engine Tests', () => {
+  before(() => runSeed());
+
   const uniqueSuffix = String(Date.now()).slice(-8);
   const userPhone = `9198${uniqueSuffix}`;
   const otherPhone = `9199${uniqueSuffix}`;
@@ -56,37 +61,21 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
 
     assert.strictEqual(res.success, false);
     assert.strictEqual(res.action, 'UNLINKED_USER');
-    assert.ok(res.replyMessage.includes('Welcome to Artha'));
-    assert.ok(res.replyMessage.includes('not yet linked'));
-    assert.ok(res.replyMessage.includes('Link Vishal'));
+    assert.ok(res.replyMessage.includes('not linked'));
+    assert.ok(res.replyMessage.includes('signed-in Artha dashboard'));
   });
 
-  test('Messaging "Link Vishal" links or auto-provisions account and enables immediate expense tracking', () => {
+  test('An unlinked phone cannot claim an account by name', () => {
     const testPhone = `9188${String(Date.now()).slice(-8)}`;
+    const newUserName = `WhatsApp Test ${uniqueSuffix}`;
+    const userCountBefore = UserRepository.findAll().length;
 
-    // 1. Send "Link Vishal" from unlinked phone
-    const linkRes = WhatsAppParserService.processIncomingMessage(testPhone, 'Link Vishal');
-    assert.strictEqual(linkRes.success, true);
-    assert.strictEqual(linkRes.action, 'HELP');
-    assert.ok(linkRes.replyMessage.includes('Successfully Linked'));
-    assert.ok(linkRes.replyMessage.includes('Vishal'));
-
-    // 2. Immediately send expense from this newly linked phone
-    const expRes = WhatsAppParserService.processIncomingMessage(testPhone, 'Spent 350 on lunch');
-    assert.strictEqual(expRes.success, true);
-    assert.strictEqual(expRes.action, 'TRANSACTION_RECORDED');
-    assert.strictEqual(expRes.transaction?.amountPaise, 35000);
-
-    // 3. Re-link to another account: "Link Vishal Sharma"
-    const relinkRes = WhatsAppParserService.processIncomingMessage(testPhone, 'Link Vishal Sharma');
-    assert.strictEqual(relinkRes.success, true);
-    assert.strictEqual(relinkRes.action, 'HELP');
-    assert.ok(relinkRes.replyMessage.includes('Vishal Sharma'));
-
-    // 4. Send "LINK" when already connected
-    const statusRes = WhatsAppParserService.processIncomingMessage(testPhone, 'LINK');
-    assert.strictEqual(statusRes.success, true);
-    assert.ok(statusRes.replyMessage.includes('Already Connected'));
+    // A caller cannot choose an account identity just by sending its name.
+    const linkRes = WhatsAppParserService.processIncomingMessage(testPhone, `Link ${newUserName}`);
+    assert.strictEqual(linkRes.success, false);
+    assert.strictEqual(linkRes.action, 'UNLINKED_USER');
+    assert.strictEqual(UserRepository.findAll().length, userCountBefore);
+    assert.strictEqual(UserRepository.findByNameOrEmail(newUserName), null);
   });
 
   test('Linked user messages "Spent 450 at Starbucks" -> logs transaction & updates ledger', () => {
@@ -97,7 +86,10 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
       full_name: 'Aryan Sharma',
     });
     const user = regRes.user;
-    AuthService.linkWhatsApp(user.id, userPhone);
+    const linkChallenge = WhatsAppLinkService.startChallenge(user.id, userPhone);
+    const linkResult = WhatsAppParserService.processIncomingMessage(userPhone, `LINK ${linkChallenge.verification_code}`);
+    assert.strictEqual(linkResult.success, true);
+    assert.ok(linkResult.replyMessage.includes('Successfully Linked'));
 
     // Get baseline overview
     const baseline = DashboardService.getOverview(user.id);
@@ -147,7 +139,9 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
       password: 'StrongPassword@123',
       full_name: 'Neha Gupta',
     });
-    AuthService.linkWhatsApp(regNeha.user.id, otherPhone);
+    const linkChallenge = WhatsAppLinkService.startChallenge(regNeha.user.id, otherPhone);
+    const linkResult = WhatsAppParserService.processIncomingMessage(otherPhone, `LINK ${linkChallenge.verification_code}`);
+    assert.strictEqual(linkResult.success, true);
 
     const nehaBefore = DashboardService.getOverview(regNeha.user.id);
 

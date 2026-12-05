@@ -1,57 +1,54 @@
 import { getDb, transaction } from './db.js';
 import { DEFAULT_USER_ID } from '../middleware/auth.js';
-import { Security } from '../lib/security.js';
+
+const categories = [
+  { id: 'cat_inc_salary', name: 'Salary & Income', type: 'INCOME', icon_name: 'Briefcase', color_hex: '#059669', is_system: 1 },
+  { id: 'cat_inc_invest', name: 'Investment Returns', type: 'INCOME', icon_name: 'TrendingUp', color_hex: '#0284C7', is_system: 1 },
+  { id: 'cat_inc_freelance', name: 'Consulting & Freelance', type: 'INCOME', icon_name: 'Laptop', color_hex: '#6366F1', is_system: 1 },
+  { id: 'cat_exp_housing', name: 'Housing', type: 'EXPENSE', icon_name: 'Home', color_hex: '#475569', is_system: 1 },
+  { id: 'cat_exp_groceries', name: 'Groceries', type: 'EXPENSE', icon_name: 'ShoppingBag', color_hex: '#16A34A', is_system: 1 },
+  { id: 'cat_exp_dining', name: 'Food & Dining', type: 'EXPENSE', icon_name: 'Utensils', color_hex: '#EA580C', is_system: 1 },
+  { id: 'cat_exp_transport', name: 'Transportation', type: 'EXPENSE', icon_name: 'Car', color_hex: '#2563EB', is_system: 1 },
+  { id: 'cat_exp_utilities', name: 'Bills & Utilities', type: 'EXPENSE', icon_name: 'Zap', color_hex: '#D97706', is_system: 1 },
+  { id: 'cat_exp_health', name: 'Health & Wellness', type: 'EXPENSE', icon_name: 'HeartPulse', color_hex: '#E11D48', is_system: 1 },
+  { id: 'cat_exp_entertainment', name: 'Entertainment', type: 'EXPENSE', icon_name: 'Film', color_hex: '#9333EA', is_system: 1 },
+  { id: 'cat_exp_shopping', name: 'Shopping', type: 'EXPENSE', icon_name: 'Package', color_hex: '#0D9488', is_system: 1 },
+  { id: 'cat_exp_emi', name: 'Debt & EMI', type: 'EXPENSE', icon_name: 'Landmark', color_hex: '#DC2626', is_system: 1 },
+  { id: 'cat_exp_misc', name: 'Other Expenses', type: 'EXPENSE', icon_name: 'MoreHorizontal', color_hex: '#64748B', is_system: 1 },
+];
+
+export function seedSystemCategories(): void {
+  const db = getDb();
+  const insertCat = db.prepare(`
+    INSERT INTO categories (id, user_id, name, type, icon_name, color_hex, is_system)
+    VALUES (?, NULL, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+  `);
+  for (const c of categories) {
+    insertCat.run(c.id, c.name, c.type, c.icon_name, c.color_hex, c.is_system);
+  }
+}
 
 export function runSeed(): void {
-  console.log('🌱 Starting Artha Institutional Data Seed...');
+  console.log('🌱 Starting Artha demo data seed...');
   const db = getDb();
 
   transaction(() => {
-    // 1. Seed System Categories
-    const categories = [
-      // Income Categories
-      { id: 'cat_inc_salary', name: 'Salary & Income', type: 'INCOME', icon_name: 'Briefcase', color_hex: '#059669', is_system: 1 },
-      { id: 'cat_inc_invest', name: 'Investment Returns', type: 'INCOME', icon_name: 'TrendingUp', color_hex: '#0284C7', is_system: 1 },
-      { id: 'cat_inc_freelance', name: 'Consulting & Freelance', type: 'INCOME', icon_name: 'Laptop', color_hex: '#6366F1', is_system: 1 },
-      
-      // Expense Categories
-      { id: 'cat_exp_housing', name: 'Housing', type: 'EXPENSE', icon_name: 'Home', color_hex: '#475569', is_system: 1 },
-      { id: 'cat_exp_groceries', name: 'Groceries', type: 'EXPENSE', icon_name: 'ShoppingBag', color_hex: '#16A34A', is_system: 1 },
-      { id: 'cat_exp_dining', name: 'Food & Dining', type: 'EXPENSE', icon_name: 'Utensils', color_hex: '#EA580C', is_system: 1 },
-      { id: 'cat_exp_transport', name: 'Transportation', type: 'EXPENSE', icon_name: 'Car', color_hex: '#2563EB', is_system: 1 },
-      { id: 'cat_exp_utilities', name: 'Bills & Utilities', type: 'EXPENSE', icon_name: 'Zap', color_hex: '#D97706', is_system: 1 },
-      { id: 'cat_exp_health', name: 'Health & Wellness', type: 'EXPENSE', icon_name: 'HeartPulse', color_hex: '#E11D48', is_system: 1 },
-      { id: 'cat_exp_entertainment', name: 'Entertainment', type: 'EXPENSE', icon_name: 'Film', color_hex: '#9333EA', is_system: 1 },
-      { id: 'cat_exp_shopping', name: 'Shopping', type: 'EXPENSE', icon_name: 'Package', color_hex: '#0D9488', is_system: 1 },
-      { id: 'cat_exp_emi', name: 'Debt & EMI', type: 'EXPENSE', icon_name: 'Landmark', color_hex: '#DC2626', is_system: 1 },
-      { id: 'cat_exp_misc', name: 'Other Expenses', type: 'EXPENSE', icon_name: 'MoreHorizontal', color_hex: '#64748B', is_system: 1 },
-    ];
+    seedSystemCategories();
 
-    const insertCat = db.prepare(`
-      INSERT OR REPLACE INTO categories (id, user_id, name, type, icon_name, color_hex, is_system)
-      VALUES (?, NULL, ?, ?, ?, ?, ?)
-    `);
-    for (const c of categories) {
-      insertCat.run(c.id, c.name, c.type, c.icon_name, c.color_hex, c.is_system);
-    }
-
-    // 2. Seed Default Demo User & Founder Account with Secure Passwords
-    const { hash, salt } = Security.hashPassword('Demo@1234');
+    // Seed a read-only demo account without a shared password.
     const defaultPhone = process.env.WHATSAPP_DEFAULT_PHONE || process.env.DEFAULT_PHONE_NUMBER || null;
     db.prepare(`
-      INSERT OR REPLACE INTO users (id, email, full_name, password_hash, password_salt, currency_code, phone_number, whatsapp_linked)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(DEFAULT_USER_ID, 'aditya@artha.internal', 'Aditya Sharma', hash, salt, 'INR', defaultPhone, defaultPhone ? 1 : 0);
-
-    // Ensure founder account persists across all container restarts and cloud redeployments
-    const founderEmail = 'vishalsharmakt143@gmail.com';
-    const founderExisting = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(founderEmail) as { id: string } | undefined;
-    if (!founderExisting) {
-      db.prepare(`
-        INSERT INTO users (id, email, full_name, password_hash, password_salt, currency_code, phone_number, whatsapp_linked)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run('usr_founder_vishal', founderEmail, 'Vishal Sharma', hash, salt, 'INR', null, 0);
-    }
+      INSERT INTO users (id, email, full_name, password_hash, password_salt, currency_code, phone_number, whatsapp_linked)
+      VALUES (?, ?, ?, '', '', ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        email = excluded.email,
+        full_name = excluded.full_name,
+        password_hash = '',
+        password_salt = '',
+        currency_code = excluded.currency_code,
+        phone_number = excluded.phone_number,
+        whatsapp_linked = excluded.whatsapp_linked
+    `).run(DEFAULT_USER_ID, 'demo@artha.local', 'Artha Demo', 'INR', defaultPhone, defaultPhone ? 1 : 0);
 
     // 3. Seed Salary Profile
     db.prepare(`

@@ -135,7 +135,7 @@ describe('Multi-User Authentication & Data Isolation Tests', () => {
     );
   });
 
-  test('Passwordless onboarding account handling and claiming via Register', () => {
+  test('Passwordless onboarding accounts cannot be claimed without verification', () => {
     const onboardingEmail = `onboard_${Date.now()}@test.com`;
 
     // 1. Manually create an onboarding-style user without password
@@ -161,23 +161,16 @@ describe('Multi-User Authentication & Data Isolation Tests', () => {
       }
     );
 
-    // 3. User switches to Register tab to claim the account and set a password
-    const claimRes = AuthService.register({
-      email: onboardingEmail.toUpperCase(), // also test case insensitivity
-      password: 'NewSecurePassword@123',
-      full_name: 'Vishal Sharma',
-    });
+    // Registering with a matching email must never take over an unverified record.
+    assert.throws(
+      () => AuthService.register({
+        email: onboardingEmail.toUpperCase(),
+        password: 'NewSecurePassword@123',
+        full_name: 'Vishal Sharma',
+      }),
+      (err: any) => err.statusCode === 409 && err.code === 'EMAIL_EXISTS'
+    );
 
-    assert.strictEqual(claimRes.user.id, guestUser.id, 'Claiming must retain original user ID');
-    assert.ok(claimRes.token);
-
-    // 4. Now logging in with the newly set password succeeds
-    const postClaimLogin = AuthService.login({
-      email: onboardingEmail,
-      password: 'NewSecurePassword@123',
-    });
-
-    assert.strictEqual(postClaimLogin.user.id, guestUser.id);
-    assert.ok(postClaimLogin.token);
+    assert.strictEqual(UserRepository.findById(guestUser.id)?.email, onboardingEmail);
   });
 });

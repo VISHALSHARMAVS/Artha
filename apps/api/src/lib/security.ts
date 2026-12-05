@@ -1,15 +1,38 @@
 import crypto from 'node:crypto';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'artha_secure_jwt_secret_institutional_key_2026';
+let generatedDevelopmentSecret: string | null = null;
+
+function getJwtSecret(): string {
+  const configuredSecret = process.env.JWT_SECRET;
+  if (configuredSecret) {
+    if (Buffer.byteLength(configuredSecret) < 32) {
+      throw new Error('JWT_SECRET must be at least 32 bytes long.');
+    }
+    return configuredSecret;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be configured in production.');
+  }
+
+  if (!generatedDevelopmentSecret) {
+    generatedDevelopmentSecret = crypto.randomBytes(32).toString('base64url');
+  }
+  return generatedDevelopmentSecret;
+}
 
 export interface TokenPayload {
   userId: string;
   email: string;
-  iat?: number;
-  exp?: number;
+  iat: number;
+  exp: number;
 }
 
 export class Security {
+  static assertConfiguration(): void {
+    getJwtSecret();
+  }
+
   /**
    * Hashes a password using scrypt with a cryptographically secure random salt.
    */
@@ -35,6 +58,16 @@ export class Security {
     }
   }
 
+  static hashWhatsAppLinkCode(challengeId: string, code: string): string {
+    return crypto.createHmac('sha256', getJwtSecret()).update(`${challengeId}:${code}`).digest('hex');
+  }
+
+  static verifyWhatsAppLinkCode(challengeId: string, code: string, expectedHash: string): boolean {
+    const actual = Buffer.from(this.hashWhatsAppLinkCode(challengeId, code), 'hex');
+    const expected = Buffer.from(expectedHash, 'hex');
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  }
+
   /**
    * Generates a signed, URL-safe JWT (HMAC-SHA256) valid for 7 days.
    */
@@ -50,7 +83,7 @@ export class Security {
     const encodedHeader = Buffer.from(JSON.stringify(header)).toString('base64url');
     const encodedPayload = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
     const signature = crypto
-      .createHmac('sha256', JWT_SECRET)
+      .createHmac('sha256', getJwtSecret())
       .update(`${encodedHeader}.${encodedPayload}`)
       .digest('base64url');
 
@@ -69,7 +102,7 @@ export class Security {
 
       // Verify HMAC signature in constant time
       const expectedSignature = crypto
-        .createHmac('sha256', JWT_SECRET)
+        .createHmac('sha256', getJwtSecret())
         .update(`${encodedHeader}.${encodedPayload}`)
         .digest('base64url');
 
@@ -79,11 +112,24 @@ export class Security {
       if (expectedBuf.length !== signatureBuf.length) return null;
       if (!crypto.timingSafeEqual(expectedBuf, signatureBuf)) return null;
 
-      // Parse payload and check expiration
+      const header: unknown = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8'));
+      if (!header || typeof header !== 'object' || (header as { alg?: unknown }).alg !== 'HS256' || (header as { typ?: unknown }).typ !== 'JWT') {
+        return null;
+      }
+
+      // Parse payload and require a complete, unexpired session claim set.
       const payload: TokenPayload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
       const now = Math.floor(Date.now() / 1000);
-      if (payload.exp && payload.exp < now) {
-        return null; // Expired
+      if (
+        !payload ||
+        typeof payload.userId !== 'string' ||
+        !payload.userId ||
+        typeof payload.email !== 'string' ||
+        !Number.isInteger(payload.iat) ||
+        !Number.isInteger(payload.exp) ||
+        payload.exp <= now
+      ) {
+        return null;
       }
 
       return payload;

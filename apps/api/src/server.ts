@@ -3,6 +3,7 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Security } from './lib/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,19 +18,39 @@ try {
 import { router as apiRoutes } from './routes/index.js';
 import { WhatsAppController } from './controllers/whatsapp.controller.js';
 import { requestLogger } from './middleware/logger.js';
-import { authMiddleware } from './middleware/auth.js';
+import { authMiddleware, DEFAULT_USER_ID } from './middleware/auth.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { getDb } from './database/db.js';
-import { runSeed } from './database/seed.js';
-import { PostgresService } from './database/postgres.js';
+import { runSeed, seedSystemCategories } from './database/seed.js';
+
+Security.assertConfiguration();
+
+if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+  throw new Error('Set DATABASE_URL to the persistent PostgreSQL database before starting production.');
+}
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // Global Middleware
 app.use(cors());
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(express.json({
+  limit: '1mb',
+  verify: (req, _res, body) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(body);
+  },
+  type: (req) => {
+    const expressReq = req as express.Request;
+    return expressReq.path !== '/api/v1/statements/parse-pdf' && Boolean(expressReq.is('application/json'));
+  },
+}));
+app.use('/api/v1/statements/parse-pdf', express.json({
+  limit: '25mb',
+  verify: (req, _res, body) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(body);
+  },
+}));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(requestLogger);
 app.use(authMiddleware);
 
@@ -72,31 +93,23 @@ for (const p of candidateWebPaths) {
 // Centralized Error Handling
 app.use(errorHandler);
 
-// Initialize database schema and verify seed on launch
+// Initialize static lookup data without reseeding or overwriting user data.
 try {
   const db = getDb();
-  const userCheck = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
-  if (userCheck.cnt === 0) {
-    console.log('⚡ Initializing database schema with default seed data...');
-    runSeed();
-  } else {
-    // Re-verify that founder account is seeded even if database existed
-    runSeed();
-  }
+  db.prepare("UPDATE users SET password_hash = '', password_salt = '' WHERE id IN (?, 'usr_founder_vishal')")
+    .run(DEFAULT_USER_ID);
+  seedSystemCategories();
 
-  // Verify PostgreSQL cloud link if configured
-  if (PostgresService.isConfigured()) {
-    console.log('🐘 PostgreSQL detected in environment (DATABASE_URL configured). Connecting to cloud database...');
-    PostgresService.testConnection().then((diag) => {
-      if (diag.ok) {
-        console.log('✅ PostgreSQL connection verified. Cloud database active:', diag.version);
-      } else {
-        console.warn('⚠️ PostgreSQL connection failed, falling back to local storage:', diag.error);
-      }
-    });
+  const userCheck = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
+  if (userCheck.cnt === 0 && !process.env.DATABASE_URL && process.env.NODE_ENV !== 'production') {
+    console.log('⚡ Initializing local demo data...');
+    runSeed();
+  } else if (userCheck.cnt === 0) {
+    console.info('Production database is empty; demo financial records were not seeded.');
   }
 } catch (err) {
   console.error('Error verifying database state:', err);
+  throw err;
 }
 
 const isTest = process.env.NODE_ENV === 'test' || process.argv.some((arg) => arg.includes('test'));

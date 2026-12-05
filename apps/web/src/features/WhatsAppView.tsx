@@ -53,6 +53,12 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
   }, []);
 
   useEffect(() => {
+    if (!linkSuccess || status?.whatsapp_linked) return;
+    const refreshTimer = window.setInterval(() => { if (!document.hidden) void fetchStatus(); }, 15000);
+    return () => window.clearInterval(refreshTimer);
+  }, [linkSuccess, status?.whatsapp_linked]);
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
@@ -83,6 +89,16 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
     const text = textToSend || inputMessage;
     if (!text.trim() || isSimulating) return;
 
+    if (!status?.whatsapp_linked) {
+      setMessages((prev) => [...prev, {
+        id: 'bot_err_' + Date.now(),
+        sender: 'bot',
+        text: 'Verify your WhatsApp number in the link panel before using the simulator.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }]);
+      return;
+    }
+
     const userMsgId = 'usr_' + Date.now();
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -99,7 +115,7 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
     setIsSimulating(true);
 
     try {
-      const res = await api.simulateWhatsAppMessage(text.trim(), status?.phone_number || undefined);
+      const res = await api.simulateWhatsAppMessage(text.trim());
       
       const botMsg: ChatMessage = {
         id: 'bot_' + Date.now(),
@@ -184,7 +200,7 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
               Link Your WhatsApp Number
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Enter your Indian mobile number (+91). Messages from this number will automatically log to your private ledger.
+              Enter your mobile number to start verification. Messages from it will log to your private ledger after you confirm the code from WhatsApp.
             </p>
 
             <form onSubmit={handleLinkPhone} className="space-y-4">
@@ -227,7 +243,7 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
                 disabled={isLinking}
                 className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold tracking-wide transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                {isLinking ? 'Verifying & Linking...' : status?.whatsapp_linked ? 'Update WhatsApp Number' : 'Link WhatsApp Number'}
+                {isLinking ? 'Preparing verification...' : status?.whatsapp_linked ? 'Update WhatsApp Number' : 'Link WhatsApp Number'}
               </button>
             </form>
           </div>
@@ -318,19 +334,8 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
             </div>
 
             {/* Quick 1-click WhatsApp Action */}
-            <div className="pt-2 border-t border-slate-100 dark:border-[#313131]">
-              <a
-                href={status?.phone_number ? `https://wa.me/918000000000` : 'https://wa.me/918000000000'}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold tracking-wide transition-colors flex items-center justify-center gap-2 shadow-sm"
-              >
-                <span>💬 Chat with Artha on WhatsApp</span>
-              </a>
-              <p className="text-[11px] text-center text-slate-400 mt-2">
-                100% End-to-end encrypted • Zero app downloads required
-              </p>
-            </div>
+            {status?.bot_phone && <a href={`https://wa.me/${status.bot_phone}`} target="_blank" rel="noreferrer"
+              className="block text-center text-emerald-600">Chat with Artha on WhatsApp</a>}
           </div>
         </div>
 

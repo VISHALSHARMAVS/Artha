@@ -13,8 +13,19 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(lower(email));
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone_number);
+
+CREATE TABLE IF NOT EXISTS whatsapp_link_challenges (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    phone_number TEXT NOT NULL UNIQUE,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_link_challenges_user ON whatsapp_link_challenges(user_id);
 
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
@@ -167,3 +178,5 @@ CREATE TABLE IF NOT EXISTS split_receivables (
 );
 CREATE INDEX IF NOT EXISTS idx_split_user_settled ON split_receivables(user_id, is_settled);
 CREATE INDEX IF NOT EXISTS idx_split_tx ON split_receivables(transaction_id);
+
+CREATE TABLE IF NOT EXISTS whatsapp_processed_messages (id TEXT PRIMARY KEY);

@@ -237,7 +237,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <MetricCard
           label="1. Total Liquid Balance"
           value={formatPaise(answers.total_liquid_paise, { includeDecimals: false })}
-          subtitle="Available bank cash minus credit liabilities"
+          subtitle="Available cash across accounts, minus credit liabilities"
           icon={<Wallet className="w-4 h-4" />}
           badge={<Badge variant="neutral">Verified</Badge>}
           onClick={() => onNavigateTab('accounts')}

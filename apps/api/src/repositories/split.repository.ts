@@ -77,9 +77,9 @@ export class SplitRepository {
     const db = getDb();
     const row = db.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN is_settled = 0 THEN (amount_paise - settled_amount_paise) ELSE 0 END), 0) as totalReceivable,
-        COALESCE(SUM(settled_amount_paise), 0) as totalSettled,
-        COUNT(CASE WHEN is_settled = 0 THEN 1 END) as pendingCount
+        COALESCE(SUM(CASE WHEN is_settled = 0 THEN (amount_paise - settled_amount_paise) ELSE 0 END), 0) as "totalReceivable",
+        COALESCE(SUM(settled_amount_paise), 0) as "totalSettled",
+        COUNT(CASE WHEN is_settled = 0 THEN 1 END) as "pendingCount"
       FROM split_receivables
       WHERE user_id = ?
     `).get(userId) as { totalReceivable: number; totalSettled: number; pendingCount: number };

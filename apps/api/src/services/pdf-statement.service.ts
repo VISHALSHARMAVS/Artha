@@ -75,7 +75,7 @@ function cleanTransactionDescription(raw: string): string {
   text = text.replace(/\b\d{10,22}\b/g, ' '); // Strip long account numbers / reference IDs
   text = text.replace(/[@#][\w.-]+/g, ' '); // Strip handle strings e.g. @hdfcbank
   text = text.replace(/[\/\\]/g, ' ');
-  text = text.replace(/\s+/g, ' ').trim();
+  text = text.replace(/\s+/g, ' ').replace(/[\s\-–—|]+$/g, '').trim();
 
   if (text.length <= 1) {
     return raw.trim().slice(0, 50) || 'Bank Transaction';
@@ -149,6 +149,10 @@ export class PdfStatementService {
       if (dateRegex.test(line)) {
         if (currentBlock) blocks.push(currentBlock);
         currentBlock = line;
+      } else if (currentBlock && /^closing\s+balance\b/i.test(line)) {
+        // Statement-level totals are not part of the preceding transaction narration.
+        blocks.push(currentBlock);
+        currentBlock = '';
       } else if (currentBlock) {
         // Line continuation for multi-line narration
         currentBlock += ' ' + line;
@@ -252,7 +256,7 @@ export class PdfStatementService {
       const cleanDesc = cleanTransactionDescription(rawDesc);
 
       // Category Suggestion
-      const suggestedCategory = CategoryService.suggestCategory(cleanDesc, userId);
+      const suggestedCategory = CategoryService.suggestCategory(cleanDesc, userId, type);
 
       // Duplicate Check
       const lookupKey = `${isoDate}_${amountPaise}_${type}`;

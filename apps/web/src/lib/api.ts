@@ -228,11 +228,12 @@ export interface AuthResponse {
 
 export interface WhatsAppStatus {
   phone_number: string | null;
+  bot_phone?: string | null;
   whatsapp_linked: boolean;
   has_api_credentials?: boolean;
   integration_status?: 'READY' | 'NUMBER_NOT_LINKED' | 'CREDENTIALS_MISSING';
   webhook_url: string;
-  verify_token: string;
+  verify_token: string | null;
   sandbox_instructions: {
     steps: string[];
   };
@@ -240,7 +241,6 @@ export interface WhatsAppStatus {
 
 export interface WhatsAppSimulateResponse {
   sender_phone: string;
-  input_message: string;
   result: {
     success: boolean;
     action: string;
@@ -277,7 +277,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const json = await res.json();
   if (!res.ok || !json.success) {
     const errorMsg = json.error?.message || json.message || `Request failed with status ${res.status}`;
-    throw new Error(errorMsg);
+    throw Object.assign(new Error(errorMsg), { status: res.status });
   }
 
   return json.data;
@@ -451,14 +451,14 @@ export const api = {
   // WhatsApp Conversational Bot & Webhook
   getWhatsAppStatus: () => request<WhatsAppStatus>('/whatsapp/status'),
   linkWhatsAppPhone: (phone_number: string) =>
-    request<{ message: string; user: AuthUser }>('/whatsapp/link', {
+    request<{ message: string; phone_number: string; verification_code: string; expires_at: string }>('/whatsapp/link', {
       method: 'POST',
       body: JSON.stringify({ phone_number }),
     }),
-  simulateWhatsAppMessage: (message: string, phone_number?: string) =>
+  simulateWhatsAppMessage: (message: string) =>
     request<WhatsAppSimulateResponse>('/whatsapp/simulate', {
       method: 'POST',
-      body: JSON.stringify({ message, phone_number }),
+      body: JSON.stringify({ message }),
     }),
 
   // Bank Statement PDF Import
@@ -468,7 +468,7 @@ export const api = {
     password?: string;
     account_id?: string;
   }) =>
-    request<{ success: boolean; count: number; candidates: CandidateStatementTransaction[] }>(
+    request<{ count: number; candidates: CandidateStatementTransaction[] }>(
       '/statements/parse-pdf',
       {
         method: 'POST',
@@ -487,7 +487,6 @@ export const api = {
     }>;
   }) =>
     request<{
-      success: boolean;
       message: string;
       imported_count: number;
       total_amount_paise: number;

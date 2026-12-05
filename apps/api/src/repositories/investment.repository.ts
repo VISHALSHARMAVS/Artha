@@ -53,8 +53,8 @@ export class InvestmentRepository {
     const db = getDb();
     const row = db.prepare(`
       SELECT 
-        COALESCE(SUM(invested_amount_paise), 0) as investedPaise,
-        COALESCE(SUM(current_value_paise), 0) as currentValuePaise
+        COALESCE(SUM(invested_amount_paise), 0) as "investedPaise",
+        COALESCE(SUM(current_value_paise), 0) as "currentValuePaise"
       FROM investments
       WHERE user_id = ?
     `).get(userId) as unknown as { investedPaise: number; currentValuePaise: number };
