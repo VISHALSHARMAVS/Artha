@@ -12,6 +12,7 @@ import { StatementController } from '../controllers/statement.controller.js';
 import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { WealthController } from '../controllers/wealth.controller.js';
+import { IntelligenceController } from '../controllers/intelligence.controller.js';
 import { validateBody } from '../middleware/validate.js';
 import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
@@ -143,3 +144,6 @@ router.get('/wealth/goals', WealthController.listGoals);
 router.post('/wealth/goals', validateBody(CreateGoalSchema), WealthController.createGoal);
 router.put('/wealth/goals/:id', validateBody(UpdateGoalSchema), WealthController.updateGoal);
 router.delete('/wealth/goals/:id', WealthController.deleteGoal);
+
+// Phase 5: Financial Intelligence Engine
+router.get('/intelligence/summary', IntelligenceController.getSummary);
