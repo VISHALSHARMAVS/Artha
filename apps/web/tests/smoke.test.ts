@@ -8,7 +8,7 @@ import { formatPaise } from '../src/lib/api.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webSrc = path.resolve(__dirname, '../src');
 
-describe('Frontend Smoke Tests — Modified Phase 1B Workflows', () => {
+describe('Frontend Smoke Tests — Modified Phase 1B/1C Workflows', () => {
   test('formatPaise formats Indian Rupees deterministically without float drift', () => {
     assert.strictEqual(formatPaise(10000000, { includeDecimals: false }), '₹1,00,000');
     assert.strictEqual(formatPaise(-4250000, { includeDecimals: false }), '-₹42,500');
@@ -29,5 +29,11 @@ describe('Frontend Smoke Tests — Modified Phase 1B Workflows', () => {
     assert.ok(onboardingSrc.includes('Existing Emergency Cash Reserve'));
     assert.ok(onboardingSrc.includes('Monthly Savings / SIP Goal'));
     assert.ok(onboardingSrc.includes('Emergency Fund Target (Multi-Month)'));
+  });
+
+  test('DashboardView surfaces profile review prompt when essential living expenses are missing', () => {
+    const dashSrc = fs.readFileSync(path.join(webSrc, 'features/DashboardView.tsx'), 'utf8');
+    assert.ok(dashSrc.includes('needs_profile_review'));
+    assert.ok(dashSrc.includes('Review Financial Setup'));
   });
 });

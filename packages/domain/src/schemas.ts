@@ -99,6 +99,7 @@ export const CreateTransactionSchema = z.object({
   notes: z.string().max(500).optional(),
   transaction_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
   is_split: z.boolean().optional(),
+  is_refund: z.boolean().optional(),
   personal_share_paise: z.number().int().positive().optional(),
   splits: z.array(SplitItemSchema).optional(),
 }).refine(
@@ -222,7 +223,7 @@ export const OnboardingPayloadSchema = z.object({
     net_monthly_salary_paise: z.number().int().nonnegative('Salary cannot be negative'),
     pay_day_of_month: z.number().int().min(1).max(31),
     income_type: z.enum(['SALARIED', 'IRREGULAR']).optional().default('SALARIED'),
-    essential_living_expenses_paise: z.number().int().nonnegative().optional().default(0),
+    essential_living_expenses_paise: z.number().int().nonnegative().nullable().optional(),
     emergency_fund_target_paise: z.number().int().nonnegative().default(0),
     existing_emergency_reserve_paise: z.number().int().nonnegative().optional().default(0),
     monthly_emergency_contribution_paise: z.number().int().nonnegative().optional().default(0),

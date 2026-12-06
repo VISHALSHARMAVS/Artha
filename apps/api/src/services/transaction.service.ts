@@ -53,6 +53,7 @@ export class TransactionService {
       notes: dto.notes,
       transaction_date: dto.transaction_date,
       is_split: dto.is_split,
+      is_refund: dto.is_refund,
       personal_share_paise: dto.personal_share_paise,
       splits: dto.splits,
     });

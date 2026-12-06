@@ -271,6 +271,20 @@ export class LoanService {
         notes: dto.notes || '',
       });
 
+      // Link EMI payment to matching recurring obligation and advance next_due_date atomically
+      if (dto.payment_type === 'EMI') {
+        const expectedTitle = `${existing.lender_name} - ${existing.loan_name} EMI`.toLowerCase();
+        const obligations = ObligationRepository.listAll(userId);
+        const matchingObl = obligations.find(
+          (o) => o.title.toLowerCase() === expectedTitle && o.is_active === 1
+        );
+        if (matchingObl) {
+          const anchorDay = matchingObl.due_day_of_month || parseInt(matchingObl.next_due_date.split('-')[2], 10) || 5;
+          const nextDue = DateIST.addMonthsClamped(matchingObl.next_due_date, 1, anchorDay);
+          ObligationRepository.markPaidAndAdvance(matchingObl.id, userId, dto.payment_date, nextDue);
+        }
+      }
+
       return { loan: updatedLoan, payment };
     });
   }

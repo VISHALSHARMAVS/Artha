@@ -35,8 +35,10 @@ export class DashboardService {
       .filter((a) => a.account_type === 'CREDIT_CARD' && a.balance_paise < 0)
       .reduce((sum, a) => sum + Math.abs(a.balance_paise), 0);
 
-    // 2 & 3. How much did I earn and spend this month? (Transfers excluded)
+    // 2 & 3. How much did I earn and spend this month? (Transfers excluded; refunds netted)
     const { incomePaise, expensePaise } = TransactionRepository.getMonthTotals(userId, monthYear);
+    const { essentialSpentPaise, discretionarySpentPaise } =
+      TransactionRepository.getMonthEssentialAndDiscretionarySpend(userId, monthYear);
     const netSavingsPaise = incomePaise - expensePaise;
     const savingsRatePercent = incomePaise > 0 
       ? Math.round((netSavingsPaise / incomePaise) * 1000) / 10 
@@ -49,12 +51,28 @@ export class DashboardService {
     );
 
     const payDay = salaryProfile?.pay_day_of_month || 1;
-    // Preserve explicit 0 values; never fabricate unconfigured ₹50,000 defaults
+    // Preserve explicit 0 values; treat null as unknown (incomplete profile)
     const emergencyBufferPaise = salaryProfile?.emergency_fund_target_paise ?? 0;
     const existingEmergencyReservePaise = salaryProfile?.existing_emergency_reserve_paise ?? 0;
     const monthlyEmergencyContributionPaise = salaryProfile?.monthly_emergency_contribution_paise ?? 0;
+    const isEssentialConfigured =
+      salaryProfile !== null &&
+      salaryProfile.essential_living_expenses_paise !== null &&
+      salaryProfile.essential_living_expenses_paise !== undefined;
     const essentialLivingExpensesPaise = salaryProfile?.essential_living_expenses_paise ?? 0;
     const plannedInvestmentsPaise = salaryProfile?.monthly_savings_target_paise ?? 0;
+
+    // Detect if existing emergency reserve is already held in an excluded INVESTMENT account
+    const hasLiquidEmergencyAccount = accounts.some(
+      (a) =>
+        (a.account_type === 'SAVINGS' || a.account_type === 'CHECKING' || a.account_type === 'CASH') &&
+        /\b(emergency|reserve)\b/i.test(a.name) &&
+        a.balance_paise > 0
+    );
+    const hasExcludedInvestmentEmergency = accounts.some(
+      (a) => a.account_type === 'INVESTMENT' && /\b(emergency|reserve|fd|liquid)\b/i.test(a.name) && a.balance_paise > 0
+    );
+    const emergencyReserveHeldSeparately = !hasLiquidEmergencyAccount && hasExcludedInvestmentEmergency;
 
     // Calculate next salary date deterministically in IST
     let nextSalaryYear = currentYear;
@@ -70,21 +88,49 @@ export class DashboardService {
     const clampedPayDay = Math.min(payDay, maxDayInTargetMonth);
     const nextSalaryDateStr = `${nextSalaryYear}-${String(nextSalaryMonth + 1).padStart(2, '0')}-${String(clampedPayDay).padStart(2, '0')}`;
 
-    // 4. What payments are coming up? (Prevent CC bill + CC balance double-counting)
+    // 4. What payments are coming up? (Per-card CC obligation linkage to prevent double-counting OR masking)
     const rawObligations = ObligationRepository.listDueBeforeDate(userId, nextSalaryDateStr, todayStr);
+    const creditCards = accounts.filter((a) => a.account_type === 'CREDIT_CARD');
+    const ccBillsByCardId = new Map<string, number>();
     const nonCcObligations: typeof rawObligations = [];
-    let ccBillObligationPaise = 0;
+    let unlinkedCcBillsPaise = 0;
 
     for (const o of rawObligations) {
-      const isCcBill = Boolean(o.is_credit_card_bill) || /\b(credit\s*card|cc\s*bill)\b/i.test(o.title);
-      if (isCcBill && unpaidCreditCardDebtPaise > 0) {
-        ccBillObligationPaise += o.amount_paise;
+      const isCcBill =
+        Boolean(o.is_credit_card_bill) ||
+        Boolean(o.linked_account_id && creditCards.some((c) => c.id === o.linked_account_id)) ||
+        /\b(credit\s*card|cc\s*bill)\b/i.test(o.title);
+
+      if (!isCcBill) {
+        nonCcObligations.push(o);
+        continue;
+      }
+
+      const matchedCard =
+        creditCards.find((c) => c.id === o.linked_account_id) ||
+        creditCards.find((c) => o.title.toLowerCase().includes(c.name.toLowerCase()));
+
+      if (matchedCard) {
+        ccBillsByCardId.set(matchedCard.id, (ccBillsByCardId.get(matchedCard.id) || 0) + o.amount_paise);
+      } else if (creditCards.length > 0) {
+        unlinkedCcBillsPaise += o.amount_paise;
       } else {
+        // No credit card account exists to double-count against; keep as a normal upcoming obligation
         nonCcObligations.push(o);
       }
     }
 
-    const effectiveCcDebtPaise = Math.max(unpaidCreditCardDebtPaise, ccBillObligationPaise);
+    let effectiveCcDebtPaise = 0;
+    for (const card of creditCards) {
+      const cardDebt = card.balance_paise < 0 ? Math.abs(card.balance_paise) : 0;
+      const cardBills = ccBillsByCardId.get(card.id) || 0;
+      effectiveCcDebtPaise += Math.max(cardDebt, cardBills);
+    }
+    if (unlinkedCcBillsPaise > 0) {
+      // If unlinked CC bill exists without a specific card match, only add if no CC debt or treat as remaining obligation
+      effectiveCcDebtPaise = Math.max(effectiveCcDebtPaise, unlinkedCcBillsPaise);
+    }
+
     const todayUtcMs = Date.parse(`${todayStr}T00:00:00Z`);
 
     const upcomingObligations: Array<ObligationItem & { status: 'UPCOMING' | 'OVERDUE' }> = nonCcObligations.map((o) => {
@@ -109,16 +155,25 @@ export class DashboardService {
       plannedInvestmentsPaise,
       emergencyReserveBufferPaise: emergencyBufferPaise,
       existingEmergencyReservePaise,
+      emergencyReserveHeldSeparately,
       monthlyEmergencyContributionPaise,
       essentialLivingExpensesPaise,
+      essentialSpentMtdPaise: essentialSpentPaise,
+      discretionarySpentMtdPaise: discretionarySpentPaise,
       incomeType: salaryProfile?.income_type || 'SALARIED',
-      discretionarySpentMtdPaise: expensePaise,
       upcomingObligations,
       nextSalaryDate: nextSalaryDateStr,
       currentDate: todayStr,
       monthlySalaryPaise: salaryProfile?.net_monthly_salary_paise || 0,
       liquidBalancePaise: totalLiquidPaise,
     });
+
+    const missingFields: string[] = [];
+    if (!salaryProfile) {
+      missingFields.push('salary_profile');
+    } else if (!isEssentialConfigured) {
+      missingFields.push('essential_living_expenses_paise');
+    }
 
     // Recent transactions for immediate verification
     const { transactions: recentTransactions } = TransactionRepository.list({
@@ -160,6 +215,10 @@ export class DashboardService {
         investments_paise: investmentTotal.currentValuePaise,
       },
       salary_profile: salaryProfile,
+      profile_status: {
+        needs_profile_review: missingFields.length > 0,
+        missing_fields: missingFields,
+      },
     };
   }
 }

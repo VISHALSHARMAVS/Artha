@@ -34,7 +34,7 @@ export interface SalaryProfileRecord {
   net_monthly_salary_paise: number;
   pay_day_of_month: number;
   income_type?: 'SALARIED' | 'IRREGULAR';
-  essential_living_expenses_paise?: number;
+  essential_living_expenses_paise?: number | null;
   emergency_fund_target_paise: number;
   existing_emergency_reserve_paise?: number;
   monthly_emergency_contribution_paise?: number;
@@ -193,7 +193,7 @@ export class UserRepository {
     net_monthly_salary_paise: number;
     pay_day_of_month: number;
     income_type?: 'SALARIED' | 'IRREGULAR';
-    essential_living_expenses_paise?: number;
+    essential_living_expenses_paise?: number | null;
     emergency_fund_target_paise?: number;
     existing_emergency_reserve_paise?: number;
     monthly_emergency_contribution_paise?: number;
@@ -226,7 +226,7 @@ export class UserRepository {
       profile.net_monthly_salary_paise,
       profile.pay_day_of_month,
       profile.income_type || 'SALARIED',
-      profile.essential_living_expenses_paise ?? 0,
+      profile.essential_living_expenses_paise === undefined ? null : profile.essential_living_expenses_paise,
       profile.emergency_fund_target_paise ?? 0,
       profile.existing_emergency_reserve_paise ?? 0,
       profile.monthly_emergency_contribution_paise ?? 0,

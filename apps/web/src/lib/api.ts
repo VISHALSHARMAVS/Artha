@@ -138,6 +138,10 @@ export interface DashboardOverview {
     net_monthly_salary_paise: number;
     pay_day_of_month: number;
   } | null;
+  profile_status?: {
+    needs_profile_review: boolean;
+    missing_fields: string[];
+  };
 }
 
 export interface Category {

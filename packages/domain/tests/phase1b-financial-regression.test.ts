@@ -68,6 +68,7 @@ describe('Phase 1B — Financial Algorithm Regression Tests', () => {
         emergencyReserveBufferPaise: 30000000, // ₹3,00,000 multi-month goal target (should NOT be deducted from current cash!)
         monthlySalaryPaise: 10000000, // ₹1,00,000
         essentialLivingExpensesPaise: 3000000, // ₹30,000
+        essentialSpentMtdPaise: 3000000, // ₹30,000 essentials already paid MTD
         plannedInvestmentsPaise: 1000000, // ₹10,000
         upcomingObligations: [
           { id: '1', title: 'Rent', amountPaise: 2000000, dueDate: '2026-12-10', daysRemaining: 4 },

@@ -6,6 +6,8 @@ export interface RateLimitOptions {
   maxRequests: number;
   keyPrefix: string;
   message?: string;
+  maxEntries?: number;
+  keyExtractor?: (req: Request) => string;
 }
 
 interface Bucket {
@@ -15,32 +17,60 @@ interface Bucket {
 
 const stores = new Map<string, Map<string, Bucket>>();
 
+// Periodic cleanup of expired rate-limit entries to prevent unbounded memory growth
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const store of stores.values()) {
+    for (const [k, b] of store.entries()) {
+      if (now >= b.resetAt) {
+        store.delete(k);
+      }
+    }
+  }
+}, 5 * 60 * 1000);
+cleanupTimer.unref();
+
 export function resetRateLimiters(): void {
   for (const store of stores.values()) {
     store.clear();
   }
 }
 
-function getClientIp(req: Request): string {
-  const forwarded = req.header('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+export function getClientIp(req: Request): string {
+  const trustProxy = Boolean(req.app?.get('trust proxy'));
+  let rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
+  if (trustProxy) {
+    const forwarded = req.header('x-forwarded-for');
+    if (forwarded) {
+      const first = forwarded.split(',')[0]?.trim();
+      if (first) rawIp = first;
+    }
   }
-  return req.ip || req.socket?.remoteAddress || 'unknown';
+  return rawIp.replace(/^::ffff:/, '');
 }
 
 export function createRateLimiter(options: RateLimitOptions) {
   const store = new Map<string, Bucket>();
+  const maxEntries = options.maxEntries ?? 10000;
   stores.set(options.keyPrefix, store);
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const now = Date.now();
-    const ip = getClientIp(req);
-    const key = `${options.keyPrefix}:${ip}`;
+    const subjectKey = options.keyExtractor ? options.keyExtractor(req) : getClientIp(req);
+    const key = `${options.keyPrefix}:${subjectKey}`;
 
     let bucket = store.get(key);
     if (!bucket || now >= bucket.resetAt) {
+      // Enforce bounded memory cap with expired sweep + oldest-key eviction
+      if (store.size >= maxEntries) {
+        for (const [k, b] of store.entries()) {
+          if (now >= b.resetAt) store.delete(k);
+        }
+        if (store.size >= maxEntries) {
+          const oldestKey = store.keys().next().value;
+          if (oldestKey !== undefined) store.delete(oldestKey);
+        }
+      }
       bucket = { count: 0, resetAt: now + options.windowMs };
       store.set(key, bucket);
     }
@@ -65,23 +95,31 @@ export function createRateLimiter(options: RateLimitOptions) {
       return;
     }
 
-    // Periodic lightweight cleanup to prevent unbounded memory growth
-    if (store.size > 5000) {
-      for (const [k, b] of store.entries()) {
-        if (now >= b.resetAt) store.delete(k);
-      }
-    }
-
     next();
   };
 }
 
-export const authRateLimiter = createRateLimiter({
+// Higher IP threshold for shared NAT/office Wi-Fi, paired with strict per-account limiter
+export const authIpRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  maxRequests: 15,
-  keyPrefix: 'auth',
-  message: 'Too many authentication attempts. Please try again in 15 minutes.',
+  maxRequests: 60,
+  keyPrefix: 'auth-ip',
+  message: 'Too many authentication attempts from this network. Please try again in 15 minutes.',
 });
+
+export const authAccountRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keyPrefix: 'auth-account',
+  keyExtractor: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return email || getClientIp(req);
+  },
+  message: 'Too many login attempts for this account. Please try again in 15 minutes.',
+});
+
+// Keep backward-compatible export name for /auth/register
+export const authRateLimiter = authIpRateLimiter;
 
 export const pdfRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -95,4 +133,12 @@ export const whatsappRateLimiter = createRateLimiter({
   maxRequests: 40,
   keyPrefix: 'whatsapp',
   message: 'Too many WhatsApp requests. Please slow down.',
+});
+
+// Higher threshold for Meta Cloud API webhook deliveries & retries from shared Meta egress IPs
+export const whatsappWebhookRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 300,
+  keyPrefix: 'whatsapp-webhook',
+  message: 'Webhook rate limit exceeded.',
 });

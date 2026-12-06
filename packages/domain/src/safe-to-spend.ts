@@ -80,10 +80,20 @@ export interface SafeToSpendInput {
   essentialLivingExpensesPaise?: number;
 
   /**
+   * Essential living expenses already paid MTD (subtracted from essentialLivingExpensesPaise so they aren't double-counted).
+   */
+  essentialSpentMtdPaise?: number;
+
+  /**
    * Existing cash already set aside as emergency reserve inside liquid accounts.
    * When provided, this (not the multi-month emergency target) is protected from current cash.
    */
   existingEmergencyReservePaise?: number;
+
+  /**
+   * Set true when existingEmergencyReservePaise is already held in a separate excluded account (e.g. FD/Investment).
+   */
+  emergencyReserveHeldSeparately?: boolean;
 
   /**
    * Monthly voluntary contribution toward emergency fund.
@@ -188,6 +198,11 @@ export interface SafeToSpendOutput {
   essentialLivingExpensesPaise?: number;
 
   /**
+   * Remaining unpaid essential living expenses protected from current cash liquidity.
+   */
+  remainingEssentialLivingPaise?: number;
+
+  /**
    * Voluntary goals (investments + emergency contribution) protected after essentials & bills.
    */
   protectedGoalsPaise?: number;
@@ -252,16 +267,19 @@ export class SafeToSpendCalculator {
     // Determine protected cash reserve:
     // If existingEmergencyReservePaise is explicitly provided, protect that cash (not the multi-month target!).
     // Otherwise fall back to protectedReservesPaise / emergencyReserveBufferPaise for backward compatibility.
-    const protectedReserves = Math.max(
+    const rawProtectedReserves = Math.max(
       0,
       input.existingEmergencyReservePaise !== undefined
         ? input.existingEmergencyReservePaise
         : (input.protectedReservesPaise ?? input.emergencyReserveBufferPaise ?? 0)
     );
+    const protectedReserves = input.emergencyReserveHeldSeparately ? 0 : rawProtectedReserves;
     const plannedInvestments = Math.max(0, input.plannedInvestmentsPaise ?? 0);
     const unpaidCreditCard = Math.max(0, input.unpaidCreditCardDebtPaise ?? 0);
     const minCashBuffer = Math.max(0, input.minimumCashBufferPaise ?? 0);
     const essentialLiving = Math.max(0, input.essentialLivingExpensesPaise ?? 0);
+    const essentialSpentMtd = Math.max(0, input.essentialSpentMtdPaise ?? 0);
+    const remainingEssentialLiving = Math.max(0, essentialLiving - essentialSpentMtd);
     const monthlyEmergencyContrib = Math.max(0, input.monthlyEmergencyContributionPaise ?? 0);
     const discretionarySpentMtd = Math.max(0, input.discretionarySpentMtdPaise ?? 0);
 
@@ -310,7 +328,13 @@ export class SafeToSpendCalculator {
     const cashDeductionForInvestments =
       input.essentialLivingExpensesPaise !== undefined ? 0 : plannedInvestments;
 
-    const totalDeductions = protectedReserves + totalObligationsPaise + cashDeductionForInvestments + unpaidCreditCard + minCashBuffer;
+    const totalDeductions =
+      protectedReserves +
+      totalObligationsPaise +
+      remainingEssentialLiving +
+      cashDeductionForInvestments +
+      unpaidCreditCard +
+      minCashBuffer;
     const rawPoolPaise = grossLiquid - totalDeductions;
     const availableSpendingPoolPaise = Math.max(0, rawPoolPaise);
 
@@ -384,6 +408,7 @@ export class SafeToSpendCalculator {
       breakdown,
       monthlyGuiltFreeAllocationPaise,
       essentialLivingExpensesPaise: essentialLiving,
+      remainingEssentialLivingPaise: remainingEssentialLiving,
       protectedGoalsPaise,
       goalRecommendation,
     };

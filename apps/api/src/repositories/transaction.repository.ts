@@ -181,21 +181,23 @@ export class TransactionRepository {
     is_recurring?: number;
     recurring_obligation_id?: string;
     is_split?: boolean;
+    is_refund?: boolean;
     personal_share_paise?: number;
     splits?: Array<{ friend_name: string; amount_paise: number; notes?: string }>;
   }): TransactionRecord {
     return transaction(() => {
       const db = getDb();
       const isSplitNum = data.is_split ? 1 : 0;
+      const isRefundNum = data.is_refund ? 1 : 0;
       const personalShare = data.is_split ? (data.personal_share_paise ?? data.amount_paise) : null;
 
       db.prepare(`
         INSERT INTO transactions (
           id, user_id, account_id, destination_account_id, category_id,
           type, amount_paise, description, notes, transaction_date,
-          is_recurring, recurring_obligation_id, is_split, personal_share_paise
+          is_recurring, recurring_obligation_id, is_split, is_refund, personal_share_paise
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         data.id,
         data.user_id,
@@ -210,6 +212,7 @@ export class TransactionRepository {
         data.is_recurring || 0,
         data.recurring_obligation_id || null,
         isSplitNum,
+        isRefundNum,
         personalShare
       );
 
@@ -389,18 +392,80 @@ export class TransactionRepository {
     const incomeRow = db.prepare(`
       SELECT COALESCE(SUM(amount_paise), 0) as total
       FROM transactions
-      WHERE user_id = ? AND type = 'INCOME' AND transaction_date >= ? AND transaction_date <= ?
+      WHERE user_id = ? AND type = 'INCOME' AND COALESCE(is_refund, 0) = 0 AND transaction_date >= ? AND transaction_date <= ?
     `).get(userId, start, end) as { total: number };
 
     const expenseRow = db.prepare(`
-      SELECT COALESCE(SUM(COALESCE(personal_share_paise, amount_paise)), 0) as total
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN type = 'EXPENSE' THEN COALESCE(personal_share_paise, amount_paise)
+          WHEN type = 'INCOME' AND COALESCE(is_refund, 0) = 1 THEN -amount_paise
+          ELSE 0
+        END
+      ), 0) as total
       FROM transactions
-      WHERE user_id = ? AND type = 'EXPENSE' AND transaction_date >= ? AND transaction_date <= ?
+      WHERE user_id = ? AND transaction_date >= ? AND transaction_date <= ?
     `).get(userId, start, end) as { total: number };
 
     return {
       incomePaise: incomeRow.total,
-      expensePaise: expenseRow.total,
+      expensePaise: Math.max(0, expenseRow.total),
+    };
+  }
+
+  /**
+   * Splits MTD spending into Essential Living vs Discretionary Living based on category names.
+   */
+  static getMonthEssentialAndDiscretionarySpend(
+    userId: string,
+    monthYear: string
+  ): { essentialSpentPaise: number; discretionarySpentPaise: number } {
+    const db = getDb();
+    const start = `${monthYear}-01`;
+    const end = DateIST.getLastDayOfMonth(monthYear);
+
+    const rows = db.prepare(`
+      SELECT
+        c.name as category_name,
+        t.type,
+        COALESCE(t.is_refund, 0) as is_refund,
+        COALESCE(t.personal_share_paise, t.amount_paise) as effective_paise
+      FROM transactions t
+      LEFT JOIN categories c ON c.id = t.category_id
+      WHERE t.user_id = ?
+        AND (t.type = 'EXPENSE' OR (t.type = 'INCOME' AND COALESCE(t.is_refund, 0) = 1))
+        AND t.transaction_date >= ? AND t.transaction_date <= ?
+    `).all(userId, start, end) as Array<{
+      category_name: string | null;
+      type: string;
+      is_refund: number;
+      effective_paise: number;
+    }>;
+
+    const essentialCategories = new Set([
+      'Housing',
+      'Groceries',
+      'Bills & Utilities',
+      'Health & Wellness',
+      'Transportation',
+      'Debt & EMI',
+    ]);
+
+    let essentialSpentPaise = 0;
+    let discretionarySpentPaise = 0;
+
+    for (const r of rows) {
+      const signed = r.type === 'INCOME' && r.is_refund ? -r.effective_paise : r.effective_paise;
+      if (r.category_name && essentialCategories.has(r.category_name)) {
+        essentialSpentPaise += signed;
+      } else {
+        discretionarySpentPaise += signed;
+      }
+    }
+
+    return {
+      essentialSpentPaise: Math.max(0, essentialSpentPaise),
+      discretionarySpentPaise: Math.max(0, discretionarySpentPaise),
     };
   }
 

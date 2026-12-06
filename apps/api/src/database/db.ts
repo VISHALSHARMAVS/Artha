@@ -71,6 +71,10 @@ export class DatabaseService {
         db.exec("ALTER TABLE loans ADD COLUMN IF NOT EXISTS balance_source TEXT DEFAULT 'ESTIMATED'");
         db.exec('ALTER TABLE loans ADD COLUMN IF NOT EXISTS updated_at TEXT DEFAULT CURRENT_TIMESTAMP');
         db.exec('ALTER TABLE recurring_obligations ADD COLUMN IF NOT EXISTS is_credit_card_bill INTEGER NOT NULL DEFAULT 0');
+        db.exec('ALTER TABLE recurring_obligations ADD COLUMN IF NOT EXISTS linked_account_id TEXT');
+        db.exec('ALTER TABLE recurring_obligations ADD COLUMN IF NOT EXISTS statement_balance_paise BIGINT');
+        db.exec('ALTER TABLE recurring_obligations ADD COLUMN IF NOT EXISTS minimum_due_paise BIGINT');
+        db.exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS is_refund INTEGER DEFAULT 0');
         return;
       }
       db.exec(sql);
@@ -92,6 +96,10 @@ export class DatabaseService {
         "ALTER TABLE loans ADD COLUMN balance_source TEXT DEFAULT 'ESTIMATED';",
         "ALTER TABLE loans ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP;",
         "ALTER TABLE recurring_obligations ADD COLUMN is_credit_card_bill INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE recurring_obligations ADD COLUMN linked_account_id TEXT;",
+        "ALTER TABLE recurring_obligations ADD COLUMN statement_balance_paise INTEGER;",
+        "ALTER TABLE recurring_obligations ADD COLUMN minimum_due_paise INTEGER;",
+        "ALTER TABLE transactions ADD COLUMN is_refund INTEGER DEFAULT 0;",
       ];
       for (const stmt of sqliteMigrations) {
         try {

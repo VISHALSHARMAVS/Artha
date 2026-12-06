@@ -21,7 +21,7 @@ import { requestLogger } from './middleware/logger.js';
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { securityHeaders } from './middleware/security-headers.js';
-import { whatsappRateLimiter } from './middleware/rate-limit.js';
+import { whatsappWebhookRateLimiter } from './middleware/rate-limit.js';
 import { getDb } from './database/db.js';
 import { runSeed, seedSystemCategories } from './database/seed.js';
 
@@ -96,8 +96,8 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/v1', apiRoutes);
 
 // Root aliases for Meta WhatsApp Webhook configuration (supports both /webhooks/whatsapp and /api/v1/webhooks/whatsapp)
-app.get('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.verifyWebhook);
-app.post('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.handleWebhookMessage);
+app.get('/webhooks/whatsapp', whatsappWebhookRateLimiter, WhatsAppController.verifyWebhook);
+app.post('/webhooks/whatsapp', whatsappWebhookRateLimiter, WhatsAppController.handleWebhookMessage);
 app.get('/whatsapp/test-connection', WhatsAppController.testConnection);
 
 // Optional static frontend serving for unified single-service deployment

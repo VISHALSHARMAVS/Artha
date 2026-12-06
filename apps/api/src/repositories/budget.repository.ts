@@ -31,15 +31,17 @@ export class BudgetRepository {
         c.color_hex as category_color,
         COALESCE(SUM(
           CASE
-            WHEN t.is_split = 1 THEN COALESCE(t.personal_share_paise, t.amount_paise)
-            ELSE t.amount_paise
+            WHEN t.type = 'INCOME' AND COALESCE(t.is_refund, 0) = 1 THEN -t.amount_paise
+            WHEN t.type = 'EXPENSE' AND t.is_split = 1 THEN COALESCE(t.personal_share_paise, t.amount_paise)
+            WHEN t.type = 'EXPENSE' THEN t.amount_paise
+            ELSE 0
           END
         ), 0) as spent_paise
       FROM budgets b
       JOIN categories c ON c.id = b.category_id
       LEFT JOIN transactions t ON t.category_id = b.category_id 
         AND t.user_id = b.user_id 
-        AND t.type = 'EXPENSE'
+        AND (t.type = 'EXPENSE' OR (t.type = 'INCOME' AND COALESCE(t.is_refund, 0) = 1))
         AND t.transaction_date >= ?
         AND t.transaction_date <= ?
       WHERE b.user_id = ? AND b.month_year = ?

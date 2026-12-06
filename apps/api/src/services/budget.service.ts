@@ -9,19 +9,22 @@ export class BudgetService {
     const currentMonthYear = DateIST.toMonthYear();
     const daysInMonth = DateIST.getDaysInMonth(monthYear);
 
-    let dayOfMonth = DateIST.getDayOfMonth();
-    if (monthYear < currentMonthYear) {
-      dayOfMonth = daysInMonth;
-    } else if (monthYear > currentMonthYear) {
-      dayOfMonth = daysInMonth; // avoid multiplying future spend by 30x
-    }
+    const mode: 'HISTORICAL' | 'CURRENT' | 'FUTURE' =
+      monthYear < currentMonthYear
+        ? 'HISTORICAL'
+        : monthYear > currentMonthYear
+          ? 'FUTURE'
+          : 'CURRENT';
+
+    const dayOfMonth = mode === 'CURRENT' ? DateIST.getDayOfMonth() : daysInMonth;
 
     return records.map((record) => {
       const evaluation = BudgetEngine.evaluate({
         limitPaise: record.limit_paise,
-        spentPaise: record.spent_paise || 0,
+        spentPaise: Math.max(0, record.spent_paise || 0),
         dayOfMonth,
         daysInMonth,
+        mode,
       });
 
       return {

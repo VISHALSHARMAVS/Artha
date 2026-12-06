@@ -274,6 +274,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         />
       </div>
 
+      {overview.profile_status?.needs_profile_review && onStartOnboarding && (
+        <div className="p-4 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-amber-800 dark:text-amber-300">
+            <strong>Profile Review Recommended:</strong> Please confirm your monthly essential living expenses in Financial Setup so Guilt-Free Spending is calculated accurately.
+          </div>
+          <Button variant="outline" size="sm" onClick={onStartOnboarding} className="shrink-0">
+            Review Financial Setup
+          </Button>
+        </div>
+      )}
+
       {/* Question 5 Hero Banner: How much can I safely spend? */}
       {safe.status === 'SETUP_REQUIRED' || safe.isSetupComplete === false ? (
         <div className="p-5 rounded-lg border border-blue-200 dark:border-[#313131] bg-blue-50/40 dark:bg-[#1F1F1F] flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -12,7 +12,13 @@ import { StatementController } from '../controllers/statement.controller.js';
 import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { validateBody } from '../middleware/validate.js';
-import { authRateLimiter, pdfRateLimiter, whatsappRateLimiter } from '../middleware/rate-limit.js';
+import {
+  authIpRateLimiter,
+  authAccountRateLimiter,
+  pdfRateLimiter,
+  whatsappRateLimiter,
+  whatsappWebhookRateLimiter,
+} from '../middleware/rate-limit.js';
 import {
   RegisterSchema,
   LoginSchema,
@@ -39,8 +45,8 @@ import {
 export const router = Router();
 
 // Authentication & Multi-User Management
-router.post('/auth/register', authRateLimiter, validateBody(RegisterSchema), AuthController.register);
-router.post('/auth/login', authRateLimiter, validateBody(LoginSchema), AuthController.login);
+router.post('/auth/register', authIpRateLimiter, validateBody(RegisterSchema), AuthController.register);
+router.post('/auth/login', authIpRateLimiter, authAccountRateLimiter, validateBody(LoginSchema), AuthController.login);
 router.get('/auth/me', AuthController.me);
 
 // Dashboard overview
@@ -102,8 +108,8 @@ router.get('/onboarding/current', OnboardingController.getCurrent);
 router.post('/onboarding', validateBody(OnboardingPayloadSchema), OnboardingController.submit);
 
 // WhatsApp Expense Bot Integration & Webhooks
-router.get('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.verifyWebhook);
-router.post('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.handleWebhookMessage);
+router.get('/webhooks/whatsapp', whatsappWebhookRateLimiter, WhatsAppController.verifyWebhook);
+router.post('/webhooks/whatsapp', whatsappWebhookRateLimiter, WhatsAppController.handleWebhookMessage);
 router.post('/whatsapp/link', whatsappRateLimiter, validateBody(WhatsAppLinkSchema), WhatsAppController.linkPhone);
 router.post('/whatsapp/simulate', whatsappRateLimiter, validateBody(WhatsAppSimulateSchema), WhatsAppController.simulateMessage);
 router.get('/whatsapp/status', WhatsAppController.getStatus);

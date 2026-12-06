@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS recurring_obligations (
     is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
     auto_deduct INTEGER NOT NULL DEFAULT 0 CHECK(auto_deduct IN (0, 1)),
     is_credit_card_bill INTEGER NOT NULL DEFAULT 0 CHECK(is_credit_card_bill IN (0, 1)),
+    linked_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    statement_balance_paise INTEGER,
+    minimum_due_paise INTEGER,
     next_due_date TEXT NOT NULL,
     last_processed_date TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -88,6 +91,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     is_recurring INTEGER DEFAULT 0 CHECK(is_recurring IN (0, 1)),
     recurring_obligation_id TEXT REFERENCES recurring_obligations(id) ON DELETE SET NULL,
     is_split INTEGER DEFAULT 0 CHECK(is_split IN (0, 1)),
+    is_refund INTEGER DEFAULT 0 CHECK(is_refund IN (0, 1)),
     personal_share_paise INTEGER,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -117,7 +121,7 @@ CREATE TABLE IF NOT EXISTS salary_profiles (
     net_monthly_salary_paise INTEGER NOT NULL CHECK(net_monthly_salary_paise >= 0),
     pay_day_of_month INTEGER NOT NULL CHECK(pay_day_of_month BETWEEN 1 AND 31),
     income_type TEXT NOT NULL DEFAULT 'SALARIED',
-    essential_living_expenses_paise INTEGER DEFAULT 0,
+    essential_living_expenses_paise INTEGER,
     emergency_fund_target_paise INTEGER DEFAULT 0,
     existing_emergency_reserve_paise INTEGER DEFAULT 0,
     monthly_emergency_contribution_paise INTEGER DEFAULT 0,

@@ -24,6 +24,7 @@ export interface HistoricalLoanState {
   estimatedOutstandingPaise: number;
   estimatedPrincipalPaidPaise: number;
   estimatedInterestPaidPaise: number;
+  negativeAmortization: boolean;
 }
 
 export interface LoanCalculationInput {
@@ -213,17 +214,21 @@ export class LoanCalculator {
     let balance = Math.max(0, input.originalPrincipalPaise);
     let principalPaid = 0;
     let interestPaid = 0;
+    let negativeAmortization = false;
 
     for (let m = 1; m <= elapsedMonths; m++) {
       if (balance <= 0) break;
       const interest = input.annualInterestRatePercent <= 0 ? 0 : Math.round(balance * monthlyRate);
+      if (emiPaise < interest) {
+        negativeAmortization = true;
+        const shortfall = interest - emiPaise;
+        balance += shortfall;
+        interestPaid += emiPaise;
+        continue;
+      }
       let principal = emiPaise - interest;
       if (m === input.tenureMonths || principal > balance) {
         principal = balance;
-      }
-      if (principal < 0) {
-        // Negative amortization guard when actualEmi < monthly interest
-        principal = 0;
       }
       balance = Math.max(0, balance - principal);
       principalPaid += principal;
@@ -239,6 +244,91 @@ export class LoanCalculator {
       estimatedOutstandingPaise: balance,
       estimatedPrincipalPaidPaise: principalPaid,
       estimatedInterestPaidPaise: interestPaid,
+      negativeAmortization,
+    };
+  }
+
+  /**
+   * Simulates a lump-sum prepayment with either TENURE_REDUCTION (keep EMI, shorten tenure)
+   * or EMI_REDUCTION (keep tenure, lower EMI).
+   */
+  static simulateLumpSumPrepayment(
+    input: LoanCalculationInput,
+    lumpSumPaise: number,
+    mode: 'TENURE_REDUCTION' | 'EMI_REDUCTION' = 'TENURE_REDUCTION'
+  ): {
+    originalTenureMonths: number;
+    newTenureMonths: number;
+    monthsSaved: number;
+    originalEmiPaise: number;
+    newEmiPaise: number;
+    originalTotalInterestPaise: number;
+    newTotalInterestPaise: number;
+    interestSavedPaise: number;
+    newPrincipalPaise: number;
+  } {
+    const original = this.generateSchedule(input);
+    const appliedLumpSum = Math.min(input.principalPaise, Math.max(0, lumpSumPaise));
+    const newPrincipal = Math.max(0, input.principalPaise - appliedLumpSum);
+
+    if (newPrincipal === 0) {
+      return {
+        originalTenureMonths: input.tenureMonths,
+        newTenureMonths: 0,
+        monthsSaved: input.tenureMonths,
+        originalEmiPaise: original.monthlyEmiPaise,
+        newEmiPaise: 0,
+        originalTotalInterestPaise: original.totalInterestPaise,
+        newTotalInterestPaise: 0,
+        interestSavedPaise: original.totalInterestPaise,
+        newPrincipalPaise: 0,
+      };
+    }
+
+    if (mode === 'EMI_REDUCTION') {
+      const reduced = this.generateSchedule({
+        principalPaise: newPrincipal,
+        annualInterestRatePercent: input.annualInterestRatePercent,
+        tenureMonths: input.tenureMonths,
+      });
+      return {
+        originalTenureMonths: input.tenureMonths,
+        newTenureMonths: input.tenureMonths,
+        monthsSaved: 0,
+        originalEmiPaise: original.monthlyEmiPaise,
+        newEmiPaise: reduced.monthlyEmiPaise,
+        originalTotalInterestPaise: original.totalInterestPaise,
+        newTotalInterestPaise: reduced.totalInterestPaise,
+        interestSavedPaise: Math.max(0, original.totalInterestPaise - reduced.totalInterestPaise),
+        newPrincipalPaise: newPrincipal,
+      };
+    }
+
+    // TENURE_REDUCTION: keep original EMI, simulate remaining months
+    const monthlyRate = input.annualInterestRatePercent / (12 * 100);
+    let balance = newPrincipal;
+    let months = 0;
+    let newInterest = 0;
+    while (balance > 0 && months < input.tenureMonths * 2) {
+      months++;
+      const interest = input.annualInterestRatePercent <= 0 ? 0 : Math.round(balance * monthlyRate);
+      let principal = original.monthlyEmiPaise - interest;
+      if (principal <= 0) break;
+      if (principal > balance) principal = balance;
+      balance = Math.max(0, balance - principal);
+      newInterest += interest;
+    }
+
+    return {
+      originalTenureMonths: input.tenureMonths,
+      newTenureMonths: months,
+      monthsSaved: Math.max(0, input.tenureMonths - months),
+      originalEmiPaise: original.monthlyEmiPaise,
+      newEmiPaise: original.monthlyEmiPaise,
+      originalTotalInterestPaise: original.totalInterestPaise,
+      newTotalInterestPaise: newInterest,
+      interestSavedPaise: Math.max(0, original.totalInterestPaise - newInterest),
+      newPrincipalPaise: newPrincipal,
     };
   }
 }

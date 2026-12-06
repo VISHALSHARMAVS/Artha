@@ -126,6 +126,9 @@ export class PdfStatementService {
     if (buffer.length === 0) {
       throw new AppError('Empty statement file provided.', 400, 'EMPTY_FILE');
     }
+    if (buffer.length > 18 * 1024 * 1024) {
+      throw new AppError('PDF file exceeds maximum 18 MB decoded size limit.', 413, 'PAYLOAD_TOO_LARGE');
+    }
 
     const rawText = await this.extractPdfText(buffer, password);
 

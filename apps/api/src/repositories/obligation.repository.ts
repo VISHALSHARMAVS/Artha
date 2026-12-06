@@ -13,6 +13,9 @@ export interface ObligationRecord {
   is_active: number;
   auto_deduct: number;
   is_credit_card_bill?: number;
+  linked_account_id?: string | null;
+  statement_balance_paise?: number | null;
+  minimum_due_paise?: number | null;
   next_due_date: string;
   last_processed_date: string | null;
   created_at: string;
@@ -65,6 +68,7 @@ export class ObligationRepository {
     id: string;
     user_id: string;
     account_id: string;
+    linked_account_id?: string;
     category_id?: string;
     title: string;
     amount_paise: number;
@@ -77,14 +81,15 @@ export class ObligationRepository {
     const db = getDb();
     db.prepare(`
       INSERT INTO recurring_obligations (
-        id, user_id, account_id, category_id, title,
+        id, user_id, account_id, linked_account_id, category_id, title,
         amount_paise, frequency, due_day_of_month, next_due_date, auto_deduct, is_credit_card_bill
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       data.id,
       data.user_id,
       data.account_id,
+      data.linked_account_id || null,
       data.category_id || null,
       data.title,
       data.amount_paise,
