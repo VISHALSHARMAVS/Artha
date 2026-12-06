@@ -553,4 +553,20 @@ export const api = {
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
   },
+
+  // Phase 4: Wealth Management
+  getWealthProfile: () => request<{ profile: any; income_sources: any[] }>('/wealth/profile'),
+  upsertWealthProfile: (data: any) => request<any>('/wealth/profile', { method: 'PUT', body: JSON.stringify(data) }),
+  addIncomeSource: (data: any) => request<any>('/wealth/income-sources', { method: 'POST', body: JSON.stringify(data) }),
+  deleteIncomeSource: (id: string) => request<any>(`/wealth/income-sources/${id}`, { method: 'DELETE' }),
+  getHoldings: () => request<{ holdings: any[]; summary: any; allocation: any }>('/wealth/holdings'),
+  createHolding: (data: any) => request<any>('/wealth/holdings', { method: 'POST', body: JSON.stringify(data) }),
+  recordHoldingTransaction: (id: string, data: any) =>
+    request<any>(`/wealth/holdings/${id}/transactions`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteHolding: (id: string) => request<any>(`/wealth/holdings/${id}`, { method: 'DELETE' }),
+  getNetWorth: () => request<{ current: any; snapshots: any[] }>('/wealth/net-worth'),
+  captureNetWorthSnapshot: () => request<any>('/wealth/net-worth/snapshot', { method: 'POST' }),
+  getGoals: () => request<any[]>('/wealth/goals'),
+  createGoal: (data: any) => request<any>('/wealth/goals', { method: 'POST', body: JSON.stringify(data) }),
+  deleteGoal: (id: string) => request<any>(`/wealth/goals/${id}`, { method: 'DELETE' }),
 };

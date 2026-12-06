@@ -11,6 +11,7 @@ import { SplitController } from '../controllers/split.controller.js';
 import { StatementController } from '../controllers/statement.controller.js';
 import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
+import { WealthController } from '../controllers/wealth.controller.js';
 import { validateBody } from '../middleware/validate.js';
 import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
@@ -41,6 +42,12 @@ import {
   BatchImportStatementSchema,
   OnboardingPayloadSchema,
   SettleSplitSchema,
+  UpsertFinancialProfileSchema,
+  CreateIncomeSourceSchema,
+  CreateHoldingSchema,
+  RecordAssetTransactionSchema,
+  CreateGoalSchema,
+  UpdateGoalSchema,
 } from '@artha/domain';
 
 export const router = Router();
@@ -116,3 +123,23 @@ router.post('/whatsapp/link', whatsappRateLimiter, validateBody(WhatsAppLinkSche
 router.post('/whatsapp/simulate', whatsappRateLimiter, validateBody(WhatsAppSimulateSchema), WhatsAppController.simulateMessage);
 router.get('/whatsapp/status', WhatsAppController.getStatus);
 router.get('/whatsapp/test-connection', WhatsAppController.testConnection);
+
+// Phase 4: Wealth Foundation (Profile, Income Sources, Asset Holdings, Net Worth, Goals)
+router.get('/wealth/profile', WealthController.getProfile);
+router.put('/wealth/profile', validateBody(UpsertFinancialProfileSchema), WealthController.upsertProfile);
+router.post('/wealth/income-sources', validateBody(CreateIncomeSourceSchema), WealthController.addIncomeSource);
+router.delete('/wealth/income-sources/:id', WealthController.deleteIncomeSource);
+
+router.get('/wealth/holdings', WealthController.getHoldings);
+router.post('/wealth/holdings', validateBody(CreateHoldingSchema), WealthController.createHolding);
+router.get('/wealth/holdings/:id/transactions', WealthController.listHoldingTransactions);
+router.post('/wealth/holdings/:id/transactions', validateBody(RecordAssetTransactionSchema), WealthController.recordHoldingTransaction);
+router.delete('/wealth/holdings/:id', WealthController.deleteHolding);
+
+router.get('/wealth/net-worth', WealthController.getNetWorth);
+router.post('/wealth/net-worth/snapshot', WealthController.captureSnapshot);
+
+router.get('/wealth/goals', WealthController.listGoals);
+router.post('/wealth/goals', validateBody(CreateGoalSchema), WealthController.createGoal);
+router.put('/wealth/goals/:id', validateBody(UpdateGoalSchema), WealthController.updateGoal);
+router.delete('/wealth/goals/:id', WealthController.deleteGoal);

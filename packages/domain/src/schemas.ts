@@ -310,3 +310,82 @@ export const WhatsAppSimulateSchema = z.object({
 });
 export type WhatsAppSimulateDTO = z.infer<typeof WhatsAppSimulateSchema>;
 
+// Phase 4: Wealth Foundation Schemas
+export const RiskAppetiteEnum = z.enum(['CONSERVATIVE', 'MODERATE', 'AGGRESSIVE']);
+export const TaxRegimeEnum = z.enum(['OLD', 'NEW']);
+export const WealthAssetClassEnum = z.enum([
+  'SAVINGS', 'FD', 'RD', 'MUTUAL_FUND', 'EQUITY', 'ETF',
+  'EPF', 'PPF', 'NPS', 'GOLD', 'REAL_ESTATE', 'OTHER',
+]);
+export const AssetTxTypeEnum = z.enum(['BUY', 'SIP', 'SELL', 'DIVIDEND', 'INTEREST', 'VALUATION']);
+export const GoalCategoryEnum = z.enum([
+  'EMERGENCY', 'HOME', 'RETIREMENT', 'EDUCATION', 'TRAVEL', 'WEDDING', 'VEHICLE', 'WEALTH', 'OTHER',
+]);
+export const GoalPriorityEnum = z.enum(['ESSENTIAL', 'IMPORTANT', 'ASPIRATIONAL']);
+
+export const UpsertFinancialProfileSchema = z.object({
+  age: z.number().int().min(18).max(100).default(30),
+  retirement_age: z.number().int().min(35).max(85).default(60),
+  risk_appetite: RiskAppetiteEnum.default('MODERATE'),
+  dependents_count: z.number().int().min(0).max(20).default(0),
+  tax_regime: TaxRegimeEnum.default('NEW'),
+  annual_gross_income_paise: z.number().int().nonnegative().default(0),
+  health_insurance_cover_paise: z.number().int().nonnegative().default(0),
+  term_life_cover_paise: z.number().int().nonnegative().default(0),
+  annual_80c_paise: z.number().int().nonnegative().default(0),
+  annual_80d_paise: z.number().int().nonnegative().default(0),
+  annual_nps_80ccd1b_paise: z.number().int().nonnegative().default(0),
+  hra_exemption_paise: z.number().int().nonnegative().default(0),
+  home_loan_interest_24b_paise: z.number().int().nonnegative().default(0),
+});
+export type UpsertFinancialProfileDTO = z.infer<typeof UpsertFinancialProfileSchema>;
+
+export const CreateIncomeSourceSchema = z.object({
+  source_name: z.string().trim().min(1).max(100),
+  income_type: z.enum(['SALARIED', 'FREELANCE', 'BUSINESS', 'RENTAL', 'DIVIDEND', 'OTHER']).default('SALARIED'),
+  monthly_amount_paise: z.number().int().positive(),
+  is_stable: z.boolean().default(true),
+});
+export type CreateIncomeSourceDTO = z.infer<typeof CreateIncomeSourceSchema>;
+
+export const CreateHoldingSchema = z.object({
+  account_id: z.string().optional().nullable(),
+  name: z.string().trim().min(1).max(120),
+  asset_class: WealthAssetClassEnum,
+  sub_type: z.string().trim().max(60).optional().default(''),
+  institution_or_folio: z.string().trim().max(120).optional().default(''),
+  invested_paise: z.number().int().nonnegative(),
+  current_value_paise: z.number().int().nonnegative(),
+  units: z.number().nonnegative().optional().default(0),
+  expected_annual_return_pct: z.number().min(0).max(100).optional().default(10),
+  maturity_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  lock_in_end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  is_emergency_reserve: z.boolean().optional().default(false),
+  purchase_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+export type CreateHoldingDTO = z.infer<typeof CreateHoldingSchema>;
+
+export const RecordAssetTransactionSchema = z.object({
+  tx_type: AssetTxTypeEnum,
+  tx_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  amount_paise: z.number().int().positive(),
+  units: z.number().nonnegative().optional().default(0),
+  notes: z.string().max(300).optional().default(''),
+});
+export type RecordAssetTransactionDTO = z.infer<typeof RecordAssetTransactionSchema>;
+
+export const CreateGoalSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  category: GoalCategoryEnum.default('WEALTH'),
+  target_amount_paise: z.number().int().positive(),
+  current_allocated_paise: z.number().int().nonnegative().default(0),
+  monthly_sip_paise: z.number().int().nonnegative().default(0),
+  target_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  priority: GoalPriorityEnum.default('IMPORTANT'),
+  expected_return_pct: z.number().min(0).max(40).default(10),
+});
+export type CreateGoalDTO = z.infer<typeof CreateGoalSchema>;
+
+export const UpdateGoalSchema = CreateGoalSchema.partial();
+export type UpdateGoalDTO = z.infer<typeof UpdateGoalSchema>;
+

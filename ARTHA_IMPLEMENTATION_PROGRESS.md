@@ -11,8 +11,8 @@
 | **Phase 2A: Async Database Layer & Migrations** | DONE | `phase2` | Native async `pg.Pool` + async SQLite adapter + `schema_migrations`, all repos/services/controllers refactored |
 | **Phase 2B: Cookie Auth, CSRF, Session Revocation & Idempotency** | DONE | `phase2` | `HttpOnly` cookies, `artha_csrf` double-submit, `sessions` revocation, `idempotency_keys`, PII log redaction; 36/36 domain + 76/76 API tests pass |
 | **Phase 3: Performance, Observability, Backup & Load/E2E** | DONE | `phase3` | Consolidated `getCashFlowHistory` SQL, `backup.ts` CLI, `App.tsx` fetch optimization, load test (`700.4 rps`, `0` errors at 100 concurrent) |
-| **Phase 4: Wealth Foundation (Profile, Assets, Net Worth, Goals)** | IN_PROGRESS | — | XIRR, holdings, snapshots, goals + full UI |
-| **Phase 5: Financial Intelligence Engine (`@artha/domain`)** | PENDING | — | Cash, Debt, Wealth, Risk, Goal, Behavioural, Health Score |
+| **Phase 4: Wealth Foundation (Profile, Assets, Net Worth, Goals)** | DONE | `phase4` | XIRR, holdings, anti-duplication net worth, snapshots, goals + `WealthView.tsx` (40/40 domain + Phase 4 API tests pass) |
+| **Phase 5: Financial Intelligence Engine (`@artha/domain`)** | IN_PROGRESS | — | Cash, Debt, Wealth, Risk, Goal, Behavioural, Health Score |
 | **Phase 6: Personal CFO & Hybrid AI Adapter** | PENDING | — | Decision engine, 8-tier hierarchy, mock/optional LLM adapter, CFO UI |
 | **Phase 7: Tax, Insurance, FIRE, Scenarios & Education** | PENDING | — | Versioned Indian tax rules, FIRE, non-mutating simulator, Planning UI |
 | **Phase 8: Comprehensive QA & 10 Final Reports** | PENDING | — | Load benchmarks, Playwright/browser tests, 10 required reports |
