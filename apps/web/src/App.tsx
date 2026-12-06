@@ -9,6 +9,7 @@ const AccountsView = lazy(() => import('./features/AccountsView.js').then((modul
 const BudgetsView = lazy(() => import('./features/BudgetsView.js').then((module) => ({ default: module.BudgetsView })));
 const LoansView = lazy(() => import('./features/LoansView.js').then((module) => ({ default: module.LoansView })));
 const WealthView = lazy(() => import('./features/WealthView.js').then((module) => ({ default: module.WealthView })));
+const PersonalCfoView = lazy(() => import('./features/PersonalCfoView.js').then((module) => ({ default: module.PersonalCfoView })));
 const ReportsView = lazy(() => import('./features/ReportsView.js').then((module) => ({ default: module.ReportsView })));
 const WhatsAppView = lazy(() => import('./features/WhatsAppView.js').then((module) => ({ default: module.WhatsAppView })));
 const LandingPageView = lazy(() => import('./features/LandingPageView.js').then((module) => ({ default: module.LandingPageView })));
@@ -22,7 +23,7 @@ export const App: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view') || params.get('tab');
     if (viewParam === 'landing') return 'landing';
-    if (viewParam && ['dashboard', 'transactions', 'splits', 'whatsapp', 'accounts', 'budgets', 'loans', 'wealth', 'reports'].includes(viewParam)) {
+    if (viewParam && ['dashboard', 'transactions', 'splits', 'whatsapp', 'accounts', 'budgets', 'loans', 'wealth', 'cfo', 'reports'].includes(viewParam)) {
       return viewParam as NavigationTab;
     }
     const hasSessionHint = typeof document !== 'undefined' && document.cookie.includes('artha_csrf=');
@@ -269,6 +270,10 @@ export const App: React.FC = () => {
 
           {currentTab === 'wealth' && (
             <WealthView />
+          )}
+
+          {currentTab === 'cfo' && (
+            <PersonalCfoView />
           )}
 
           {currentTab === 'reports' && (

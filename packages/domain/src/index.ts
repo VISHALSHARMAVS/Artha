@@ -5,4 +5,5 @@ export * from './loan.js';
 export * from './budget.js';
 export * from './wealth.js';
 export * from './intelligence/index.js';
+export * from './cfo/personal-cfo-engine.js';
 export * from './schemas.js';

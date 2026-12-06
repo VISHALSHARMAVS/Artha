@@ -389,3 +389,9 @@ export type CreateGoalDTO = z.infer<typeof CreateGoalSchema>;
 export const UpdateGoalSchema = CreateGoalSchema.partial();
 export type UpdateGoalDTO = z.infer<typeof UpdateGoalSchema>;
 
+// Phase 6: Personal CFO Q&A Schema
+export const CfoAskSchema = z.object({
+  question: z.string().trim().min(2, 'Please enter a financial question').max(500, 'Question is too long'),
+});
+export type CfoAskDTO = z.infer<typeof CfoAskSchema>;
+

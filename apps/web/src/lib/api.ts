@@ -569,4 +569,9 @@ export const api = {
   getGoals: () => request<any[]>('/wealth/goals'),
   createGoal: (data: any) => request<any>('/wealth/goals', { method: 'POST', body: JSON.stringify(data) }),
   deleteGoal: (id: string) => request<any>(`/wealth/goals/${id}`, { method: 'DELETE' }),
+
+  // Phase 5 & 6: Intelligence & Personal CFO
+  getIntelligenceSummary: () => request<any>('/intelligence/summary'),
+  getCfoBriefing: () => request<any>('/cfo/briefing'),
+  askCfo: (question: string) => request<any>('/cfo/ask', { method: 'POST', body: JSON.stringify({ question }) }),
 };

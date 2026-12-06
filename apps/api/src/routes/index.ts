@@ -13,6 +13,7 @@ import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { WealthController } from '../controllers/wealth.controller.js';
 import { IntelligenceController } from '../controllers/intelligence.controller.js';
+import { CfoController } from '../controllers/cfo.controller.js';
 import { validateBody } from '../middleware/validate.js';
 import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
@@ -49,6 +50,7 @@ import {
   RecordAssetTransactionSchema,
   CreateGoalSchema,
   UpdateGoalSchema,
+  CfoAskSchema,
 } from '@artha/domain';
 
 export const router = Router();
@@ -147,3 +149,7 @@ router.delete('/wealth/goals/:id', WealthController.deleteGoal);
 
 // Phase 5: Financial Intelligence Engine
 router.get('/intelligence/summary', IntelligenceController.getSummary);
+
+// Phase 6: Personal CFO & Hybrid AI Engine
+router.get('/cfo/briefing', CfoController.getBriefing);
+router.post('/cfo/ask', validateBody(CfoAskSchema), CfoController.ask);
