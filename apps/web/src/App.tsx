@@ -117,7 +117,7 @@ export const App: React.FC = () => {
       const fetchDataPromise = Promise.all([
         api.getDashboardOverview(),
         api.getAccounts(),
-        api.getCategories(),
+        categories.length === 0 ? api.getCategories() : Promise.resolve(categories),
       ]);
 
       const [ovData, accData, catData] = (await Promise.race([
@@ -139,8 +139,15 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    checkAuth();
-    refreshAllData();
+    const hasSessionHint = typeof document !== 'undefined' && document.cookie.includes('artha_csrf=');
+    if (hasSessionHint) {
+      checkAuth();
+    }
+    if (currentTab !== 'landing') {
+      refreshAllData();
+    } else {
+      setLoading(false);
+    }
   }, []);
 
   // Keyboard shortcut: Press 'e' or 'E' anywhere to open Quick Record (Journey B)
@@ -172,6 +179,7 @@ export const App: React.FC = () => {
           onOpenApp={() => {
             localStorage.setItem('artha_visited', 'true');
             setCurrentTab('dashboard');
+            refreshAllData();
           }}
           onOpenWhatsApp={() => {
             localStorage.setItem('artha_visited', 'true');

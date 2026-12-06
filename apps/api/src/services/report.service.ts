@@ -3,9 +3,38 @@ import { getDb } from '../database/db.js';
 
 export class ReportService {
   static async getCashFlowHistory(userId: string, months = 6) {
-    const results = [];
+    const db = getDb();
     const now = new Date();
+    const startMonthDate = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+    const startDateStr = `${startMonthDate.getFullYear()}-${String(startMonthDate.getMonth() + 1).padStart(2, '0')}-01`;
 
+    const rows = await db.queryAll<{ month_year: string; income_paise: number; expense_paise: number }>(
+      `SELECT
+         substr(transaction_date, 1, 7) as month_year,
+         COALESCE(SUM(CASE WHEN type = 'INCOME' AND COALESCE(is_refund, 0) = 0 THEN amount_paise ELSE 0 END), 0) as income_paise,
+         COALESCE(SUM(
+           CASE
+             WHEN type = 'EXPENSE' THEN (CASE WHEN is_split = 1 AND personal_share_paise IS NOT NULL THEN personal_share_paise ELSE amount_paise END)
+             WHEN type = 'INCOME' AND is_refund = 1 THEN -amount_paise
+             ELSE 0
+           END
+         ), 0) as expense_paise
+       FROM transactions
+       WHERE user_id = ?
+         AND transaction_date >= ?
+       GROUP BY substr(transaction_date, 1, 7)`,
+      [userId, startDateStr]
+    );
+
+    const byMonth = new Map<string, { incomePaise: number; expensePaise: number }>();
+    for (const r of rows) {
+      byMonth.set(r.month_year, {
+        incomePaise: Number(r.income_paise || 0),
+        expensePaise: Math.max(0, Number(r.expense_paise || 0)),
+      });
+    }
+
+    const results = [];
     for (let i = months - 1; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const year = d.getFullYear();
@@ -13,7 +42,7 @@ export class ReportService {
       const monthYear = `${year}-${month}`;
       const monthLabel = d.toLocaleString('en-US', { month: 'short', year: '2-digit' });
 
-      const totals = await TransactionRepository.getMonthTotals(userId, monthYear);
+      const totals = byMonth.get(monthYear) || { incomePaise: 0, expensePaise: 0 };
       const netSavingsPaise = totals.incomePaise - totals.expensePaise;
 
       results.push({
