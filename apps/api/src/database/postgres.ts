@@ -22,13 +22,25 @@ export class PostgresService {
 
       const parsed = new URL(connectionString);
       const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+      const sslMode = parsed.searchParams.get('sslmode');
       for (const key of ['sslmode', 'sslcert', 'sslrootcert', 'sslkey']) {
         parsed.searchParams.delete(key);
       }
 
+      let ssl: false | { rejectUnauthorized: boolean; ca?: string } = false;
+      if (!isLocal && sslMode !== 'disable') {
+        const customCa = process.env.PG_SSL_CA;
+        if (customCa) {
+          ssl = { ca: customCa, rejectUnauthorized: true };
+        } else {
+          const strictVerify = process.env.PG_SSL_REJECT_UNAUTHORIZED === 'true' || sslMode === 'verify-full';
+          ssl = { rejectUnauthorized: strictVerify };
+        }
+      }
+
       this.pool = new Pool({
         connectionString: parsed.href,
-        ssl: isLocal ? false : { rejectUnauthorized: true },
+        ssl,
         max: Number(process.env.PG_POOL_MAX || 15),
         idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS || 30000),
         connectionTimeoutMillis: Number(process.env.PG_CONNECTION_TIMEOUT_MS || 5000),
