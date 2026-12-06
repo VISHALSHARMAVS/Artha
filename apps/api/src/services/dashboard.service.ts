@@ -15,7 +15,7 @@ export class DashboardService {
    * 4. What payments are coming up?
    * 5. How much can I safely spend?
    */
-  static getOverview(userId: string) {
+  static async getOverview(userId: string) {
     const todayStr = DateIST.toDateString();
     const monthYear = DateIST.toMonthYear();
     const [currentYearStr, currentMonthStr] = monthYear.split('-');
@@ -24,8 +24,8 @@ export class DashboardService {
     const todayDayIST = DateIST.getDayOfMonth();
 
     // 1. Account balances & liquid assets
-    const accounts = AccountRepository.findByUserId(userId);
-    const totalLiquidPaise = AccountRepository.getLiquidBalance(userId);
+    const accounts = await AccountRepository.findByUserId(userId);
+    const totalLiquidPaise = await AccountRepository.getLiquidBalance(userId);
 
     const grossLiquidAssetsPaise = accounts
       .filter((a) => a.account_type === 'SAVINGS' || a.account_type === 'CHECKING' || a.account_type === 'CASH')
@@ -36,16 +36,16 @@ export class DashboardService {
       .reduce((sum, a) => sum + Math.abs(a.balance_paise), 0);
 
     // 2 & 3. How much did I earn and spend this month? (Transfers excluded; refunds netted)
-    const { incomePaise, expensePaise } = TransactionRepository.getMonthTotals(userId, monthYear);
+    const { incomePaise, expensePaise } = await TransactionRepository.getMonthTotals(userId, monthYear);
     const { essentialSpentPaise, discretionarySpentPaise } =
-      TransactionRepository.getMonthEssentialAndDiscretionarySpend(userId, monthYear);
+      await TransactionRepository.getMonthEssentialAndDiscretionarySpend(userId, monthYear);
     const netSavingsPaise = incomePaise - expensePaise;
     const savingsRatePercent = incomePaise > 0 
       ? Math.round((netSavingsPaise / incomePaise) * 1000) / 10 
       : 0;
 
     // Retrieve salary profile to calculate next pay date and emergency buffer
-    const salaryProfile = UserRepository.getSalaryProfile(userId);
+    const salaryProfile = await UserRepository.getSalaryProfile(userId);
     const isSetupComplete = Boolean(
       (salaryProfile && salaryProfile.net_monthly_salary_paise > 0) || accounts.length > 0
     );
@@ -89,7 +89,7 @@ export class DashboardService {
     const nextSalaryDateStr = `${nextSalaryYear}-${String(nextSalaryMonth + 1).padStart(2, '0')}-${String(clampedPayDay).padStart(2, '0')}`;
 
     // 4. What payments are coming up? (Per-card CC obligation linkage to prevent double-counting OR masking)
-    const rawObligations = ObligationRepository.listDueBeforeDate(userId, nextSalaryDateStr, todayStr);
+    const rawObligations = await ObligationRepository.listDueBeforeDate(userId, nextSalaryDateStr, todayStr);
     const creditCards = accounts.filter((a) => a.account_type === 'CREDIT_CARD');
     const ccBillsByCardId = new Map<string, number>();
     const nonCcObligations: typeof rawObligations = [];
@@ -176,7 +176,7 @@ export class DashboardService {
     }
 
     // Recent transactions for immediate verification
-    const { transactions: recentTransactions } = TransactionRepository.list({
+    const { transactions: recentTransactions } = await TransactionRepository.list({
       userId,
       limit: 6,
     });
@@ -186,8 +186,8 @@ export class DashboardService {
       .filter((a) => a.account_type !== 'CREDIT_CARD' && a.account_type !== 'LOAN')
       .reduce((sum, a) => sum + Math.max(0, a.balance_paise), 0);
     
-    const investmentTotal = InvestmentRepository.getPortfolioTotal(userId);
-    const loans = LoanRepository.listForUser(userId);
+    const investmentTotal = await InvestmentRepository.getPortfolioTotal(userId);
+    const loans = await LoanRepository.listForUser(userId);
     const totalLoanDebtPaise = loans.reduce((sum, l) => sum + l.current_outstanding_paise, 0);
 
     const creditCardDebtPaise = accounts

@@ -2,18 +2,18 @@ import { Request, Response, NextFunction } from 'express';
 import { LoanService } from '../services/loan.service.js';
 
 export class LoanController {
-  static list(req: Request, res: Response, next: NextFunction): void {
+  static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const loans = LoanService.getLoans(req.userId);
+      const loans = await LoanService.getLoans(req.userId);
       res.json({ success: true, data: loans });
     } catch (error) {
       next(error);
     }
   }
 
-  static getSchedule(req: Request, res: Response, next: NextFunction): void {
+  static async getSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const schedule = LoanService.getAmortizationSchedule(req.params.id, req.userId);
+      const schedule = await LoanService.getAmortizationSchedule(req.params.id, req.userId);
       res.json({ success: true, data: schedule });
     } catch (error) {
       next(error);
@@ -34,64 +34,64 @@ export class LoanController {
     }
   }
 
-  static create(req: Request, res: Response, next: NextFunction): void {
+  static async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const loan = LoanService.createLoan(req.body, req.userId);
+      const loan = await LoanService.createLoan(req.body, req.userId);
       res.status(201).json({ success: true, data: loan });
     } catch (error) {
       next(error);
     }
   }
 
-  static update(req: Request, res: Response, next: NextFunction): void {
+  static async update(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const loan = LoanService.updateLoan(req.params.id, req.body, req.userId);
+      const loan = await LoanService.updateLoan(req.params.id, req.body, req.userId);
       res.json({ success: true, data: loan });
     } catch (error) {
       next(error);
     }
   }
 
-  static listPayments(req: Request, res: Response, next: NextFunction): void {
+  static async listPayments(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const payments = LoanService.getLoanPayments(req.params.id, req.userId);
+      const payments = await LoanService.getLoanPayments(req.params.id, req.userId);
       res.json({ success: true, data: payments });
     } catch (error) {
       next(error);
     }
   }
 
-  static recordPayment(req: Request, res: Response, next: NextFunction): void {
+  static async recordPayment(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = LoanService.recordPayment(req.params.id, req.userId, req.body);
+      const result = await LoanService.recordPayment(req.params.id, req.userId, req.body);
       res.status(201).json({ success: true, data: result });
     } catch (error) {
       next(error);
     }
   }
 
-  static reconcile(req: Request, res: Response, next: NextFunction): void {
+  static async reconcile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const loan = LoanService.reconcileLoan(req.params.id, req.userId, req.body);
+      const loan = await LoanService.reconcileLoan(req.params.id, req.userId, req.body);
       res.json({ success: true, data: loan });
     } catch (error) {
       next(error);
     }
   }
 
-  static freedomSummary(req: Request, res: Response, next: NextFunction): void {
+  static async freedomSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const summary = LoanService.getDebtFreedomSummary(req.userId);
+      const summary = await LoanService.getDebtFreedomSummary(req.userId);
       res.json({ success: true, data: summary });
     } catch (error) {
       next(error);
     }
   }
 
-  static simulatePrepayment(req: Request, res: Response, next: NextFunction): void {
+  static async simulatePrepayment(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { loan_id, extra_monthly_paise } = req.body;
-      const result = LoanService.simulatePrepayment(
+      const result = await LoanService.simulatePrepayment(
         loan_id,
         Number(extra_monthly_paise || 0),
         req.userId

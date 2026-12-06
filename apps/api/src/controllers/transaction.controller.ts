@@ -2,12 +2,12 @@ import { Request, Response, NextFunction } from 'express';
 import { TransactionService } from '../services/transaction.service.js';
 
 export class TransactionController {
-  static list(req: Request, res: Response, next: NextFunction): void {
+  static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
-      const result = TransactionService.listTransactions({
+      const result = await TransactionService.listTransactions({
         userId: req.userId,
         type: req.query.type as any,
         accountId: req.query.account_id as string,
@@ -34,54 +34,54 @@ export class TransactionController {
     }
   }
 
-  static getById(req: Request, res: Response, next: NextFunction): void {
+  static async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const tx = TransactionService.getTransaction(req.params.id, req.userId);
+      const tx = await TransactionService.getTransaction(req.params.id, req.userId);
       res.json({ success: true, data: tx });
     } catch (error) {
       next(error);
     }
   }
 
-  static create(req: Request, res: Response, next: NextFunction): void {
+  static async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const tx = TransactionService.recordTransaction(req.body, req.userId);
+      const tx = await TransactionService.recordTransaction(req.body, req.userId);
       res.status(201).json({ success: true, data: tx });
     } catch (error) {
       next(error);
     }
   }
 
-  static quickAdd(req: Request, res: Response, next: NextFunction): void {
+  static async quickAdd(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const tx = TransactionService.quickAdd(req.body, req.userId);
+      const tx = await TransactionService.quickAdd(req.body, req.userId);
       res.status(201).json({ success: true, data: tx });
     } catch (error) {
       next(error);
     }
   }
 
-  static update(req: Request, res: Response, next: NextFunction): void {
+  static async update(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const tx = TransactionService.updateTransaction(req.params.id, req.body, req.userId);
+      const tx = await TransactionService.updateTransaction(req.params.id, req.body, req.userId);
       res.json({ success: true, data: tx, message: 'Transaction updated and account balance updated successfully' });
     } catch (error) {
       next(error);
     }
   }
 
-  static delete(req: Request, res: Response, next: NextFunction): void {
+  static async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      TransactionService.deleteTransaction(req.params.id, req.userId);
+      await TransactionService.deleteTransaction(req.params.id, req.userId);
       res.json({ success: true, message: 'Transaction deleted and account balance updated successfully' });
     } catch (error) {
       next(error);
     }
   }
 
-  static undo(req: Request, res: Response, next: NextFunction): void {
+  static async undo(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const tx = TransactionService.undoLatestTransaction(req.userId);
+      const tx = await TransactionService.undoLatestTransaction(req.userId);
       res.json({ success: true, data: tx, message: 'Latest transaction undone and account balance restored' });
     } catch (error) {
       next(error);

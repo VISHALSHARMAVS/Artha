@@ -55,7 +55,7 @@ describe('Phase 1A — Security Containment & Isolation Regression Suite', () =>
       });
     });
 
-    const regA = AuthService.register({
+    const regA = await AuthService.register({
       email: `sec_a_${Date.now()}@test.com`,
       password: 'Password@123',
       full_name: 'Security User A',
@@ -63,7 +63,7 @@ describe('Phase 1A — Security Containment & Isolation Regression Suite', () =>
     userAToken = regA.token;
     userAId = regA.user.id;
 
-    const regB = AuthService.register({
+    const regB = await AuthService.register({
       email: `sec_b_${Date.now()}@test.com`,
       password: 'Password@123',
       full_name: 'Security User B',
@@ -137,8 +137,8 @@ describe('Phase 1A — Security Containment & Isolation Regression Suite', () =>
   });
 
   test('enforces cross-user isolation on loans and prepayment simulations', async () => {
-    const accountsA = AccountService.getAccounts(userAId);
-    const loanA = LoanService.createLoan({
+    const accountsA = await AccountService.getAccounts(userAId);
+    const loanA = await LoanService.createLoan({
       loan_name: 'Private Home Loan',
       lender_name: 'SBI',
       original_principal_paise: 10000000,

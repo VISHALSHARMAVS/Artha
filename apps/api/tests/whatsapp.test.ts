@@ -9,7 +9,7 @@ import { WhatsAppLinkService } from '../src/services/whatsapp-link.service.js';
 import { runSeed } from '../src/database/seed.js';
 
 describe('WhatsApp Conversational Expense Engine Tests', () => {
-  before(() => runSeed());
+  before(async () => { await runSeed(); });
 
   const uniqueSuffix = String(Date.now()).slice(-8);
   const userPhone = `9198${uniqueSuffix}`;
@@ -55,9 +55,9 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.strictEqual(d3, 'Swiggy');
   });
 
-  test('Unlinked phone number receives onboarding instructions', () => {
+  test('Unlinked phone number receives onboarding instructions', async () => {
     const unlinkedPhone = '919999999999';
-    const res = WhatsAppParserService.processIncomingMessage(unlinkedPhone, 'Spent 450 at Starbucks');
+    const res = await WhatsAppParserService.processIncomingMessage(unlinkedPhone, 'Spent 450 at Starbucks');
 
     assert.strictEqual(res.success, false);
     assert.strictEqual(res.action, 'UNLINKED_USER');
@@ -65,38 +65,38 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(res.replyMessage.includes('signed-in Artha dashboard'));
   });
 
-  test('An unlinked phone cannot claim an account by name', () => {
+  test('An unlinked phone cannot claim an account by name', async () => {
     const testPhone = `9188${String(Date.now()).slice(-8)}`;
     const newUserName = `WhatsApp Test ${uniqueSuffix}`;
-    const userCountBefore = UserRepository.findAll().length;
+    const userCountBefore = (await UserRepository.findAll()).length;
 
     // A caller cannot choose an account identity just by sending its name.
-    const linkRes = WhatsAppParserService.processIncomingMessage(testPhone, `Link ${newUserName}`);
+    const linkRes = await WhatsAppParserService.processIncomingMessage(testPhone, `Link ${newUserName}`);
     assert.strictEqual(linkRes.success, false);
     assert.strictEqual(linkRes.action, 'UNLINKED_USER');
-    assert.strictEqual(UserRepository.findAll().length, userCountBefore);
-    assert.strictEqual(UserRepository.findByNameOrEmail(newUserName), null);
+    assert.strictEqual((await UserRepository.findAll()).length, userCountBefore);
+    assert.strictEqual(await UserRepository.findByNameOrEmail(newUserName), null);
   });
 
-  test('Linked user messages "Spent 450 at Starbucks" -> logs transaction & updates ledger', () => {
+  test('Linked user messages "Spent 450 at Starbucks" -> logs transaction & updates ledger', async () => {
     // 1. Create a user and link phone
-    const regRes = AuthService.register({
+    const regRes = await AuthService.register({
       email: `whatsapp_user_${Date.now()}@test.com`,
       password: 'StrongPassword@123',
       full_name: 'Aryan Sharma',
     });
     const user = regRes.user;
-    const linkChallenge = WhatsAppLinkService.startChallenge(user.id, userPhone);
-    const linkResult = WhatsAppParserService.processIncomingMessage(userPhone, `LINK ${linkChallenge.verification_code}`);
+    const linkChallenge = await WhatsAppLinkService.startChallenge(user.id, userPhone);
+    const linkResult = await WhatsAppParserService.processIncomingMessage(userPhone, `LINK ${linkChallenge.verification_code}`);
     assert.strictEqual(linkResult.success, true);
     assert.ok(linkResult.replyMessage.includes('Successfully Linked'));
 
     // Get baseline overview
-    const baseline = DashboardService.getOverview(user.id);
+    const baseline = await DashboardService.getOverview(user.id);
     const baselineExpense = baseline.answers.expense_mtd_paise;
 
     // 2. Process incoming WhatsApp message
-    const waResult = WhatsAppParserService.processIncomingMessage(userPhone, 'Spent 450 at Starbucks');
+    const waResult = await WhatsAppParserService.processIncomingMessage(userPhone, 'Spent 450 at Starbucks');
 
     assert.strictEqual(waResult.success, true);
     assert.strictEqual(waResult.action, 'TRANSACTION_RECORDED');
@@ -107,7 +107,7 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(waResult.replyMessage.includes('Safe to Spend'));
 
     // 3. Verify user ledger is updated immediately
-    const updated = DashboardService.getOverview(user.id);
+    const updated = await DashboardService.getOverview(user.id);
     assert.strictEqual(
       updated.answers.expense_mtd_paise,
       baselineExpense + 45000,
@@ -115,7 +115,7 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     );
 
     // Also test "500 for tea" correctly classifies as Food & Dining
-    const teaResult = WhatsAppParserService.processIncomingMessage(userPhone, '500 for tea');
+    const teaResult = await WhatsAppParserService.processIncomingMessage(userPhone, '500 for tea');
     assert.strictEqual(teaResult.success, true);
     assert.strictEqual(teaResult.transaction?.amountPaise, 50000);
     assert.strictEqual(teaResult.transaction?.description, 'Tea');
@@ -123,8 +123,8 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(teaResult.replyMessage.includes('Category:* Food & Dining'));
   });
 
-  test('Balance and Safe-to-Spend conversational query', () => {
-    const res = WhatsAppParserService.processIncomingMessage(userPhone, 'Balance');
+  test('Balance and Safe-to-Spend conversational query', async () => {
+    const res = await WhatsAppParserService.processIncomingMessage(userPhone, 'Balance');
 
     assert.strictEqual(res.success, true);
     assert.strictEqual(res.action, 'BALANCE_CHECK');
@@ -132,25 +132,25 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(res.replyMessage.includes('Safe to Spend'));
   });
 
-  test('Strict User Isolation: Aryan WhatsApp message never alters Neha ledger', () => {
+  test('Strict User Isolation: Aryan WhatsApp message never alters Neha ledger', async () => {
     // Register Neha with different phone
-    const regNeha = AuthService.register({
+    const regNeha = await AuthService.register({
       email: `neha_${Date.now()}@test.com`,
       password: 'StrongPassword@123',
       full_name: 'Neha Gupta',
     });
-    const linkChallenge = WhatsAppLinkService.startChallenge(regNeha.user.id, otherPhone);
-    const linkResult = WhatsAppParserService.processIncomingMessage(otherPhone, `LINK ${linkChallenge.verification_code}`);
+    const linkChallenge = await WhatsAppLinkService.startChallenge(regNeha.user.id, otherPhone);
+    const linkResult = await WhatsAppParserService.processIncomingMessage(otherPhone, `LINK ${linkChallenge.verification_code}`);
     assert.strictEqual(linkResult.success, true);
 
-    const nehaBefore = DashboardService.getOverview(regNeha.user.id);
+    const nehaBefore = await DashboardService.getOverview(regNeha.user.id);
 
     // Aryan spends ₹2,000 on Petrol via WhatsApp
-    const aryanRes = WhatsAppParserService.processIncomingMessage(userPhone, 'Petrol 2000');
+    const aryanRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'Petrol 2000');
     assert.strictEqual(aryanRes.success, true);
 
     // Neha's expense must remain unchanged
-    const nehaAfter = DashboardService.getOverview(regNeha.user.id);
+    const nehaAfter = await DashboardService.getOverview(regNeha.user.id);
     assert.strictEqual(
       nehaAfter.answers.expense_mtd_paise,
       nehaBefore.answers.expense_mtd_paise,
@@ -158,9 +158,9 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     );
   });
 
-  test('Batch multi-line message logs all entries and updates ledger atomically', () => {
+  test('Batch multi-line message logs all entries and updates ledger atomically', async () => {
     const multiLineMessage = `Spent 450 at Starbucks\nPetrol 2000\nPaid 1.5 k for groceries`;
-    const batchRes = WhatsAppParserService.processIncomingMessage(userPhone, multiLineMessage);
+    const batchRes = await WhatsAppParserService.processIncomingMessage(userPhone, multiLineMessage);
 
     assert.strictEqual(batchRes.success, true);
     assert.strictEqual(batchRes.action, 'BATCH_TRANSACTIONS_RECORDED');
@@ -173,25 +173,25 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(batchRes.replyMessage.includes('3,950.00'));
   });
 
-  test('User sends "undo" or "delete" -> removes latest transaction and restores balance', () => {
+  test('User sends "undo" or "delete" -> removes latest transaction and restores balance', async () => {
     // 1. Send single transaction
-    const addRes = WhatsAppParserService.processIncomingMessage(userPhone, 'Bought shirt 1200');
+    const addRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'Bought shirt 1200');
     assert.strictEqual(addRes.success, true);
     assert.strictEqual(addRes.action, 'TRANSACTION_RECORDED');
     assert.strictEqual(addRes.transaction?.amountPaise, 120000);
     assert.strictEqual(addRes.transaction?.categoryName, 'Shopping');
 
     // 2. Send "undo"
-    const undoRes = WhatsAppParserService.processIncomingMessage(userPhone, 'undo');
+    const undoRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'undo');
     assert.strictEqual(undoRes.success, true);
     assert.strictEqual(undoRes.action, 'TRANSACTION_UNDONE');
     assert.ok(undoRes.replyMessage.includes('Transaction Undone & Removed!'));
     assert.ok(undoRes.replyMessage.includes('1,200.00'));
   });
 
-  test('Conversational Split Payment: "Paid 3000 for dinner split with Rahul and Aman", "Who owes me", and "Rahul paid back 1000"', () => {
+  test('Conversational Split Payment: "Paid 3000 for dinner split with Rahul and Aman", "Who owes me", and "Rahul paid back 1000"', async () => {
     // 1. Record split
-    const splitRes = WhatsAppParserService.processIncomingMessage(userPhone, 'Paid 3000 for dinner split with Rahul and Aman');
+    const splitRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'Paid 3000 for dinner split with Rahul and Aman');
     assert.strictEqual(splitRes.success, true);
     assert.strictEqual(splitRes.action, 'SPLIT_RECORDED');
     assert.ok(splitRes.replyMessage.includes('Split Expense Logged'));
@@ -200,7 +200,7 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(splitRes.replyMessage.includes('Aman: ₹1,000.00'));
 
     // 2. Query who owes me
-    const summaryRes = WhatsAppParserService.processIncomingMessage(userPhone, 'Who owes me');
+    const summaryRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'Who owes me');
     assert.strictEqual(summaryRes.success, true);
     assert.strictEqual(summaryRes.action, 'SPLIT_SUMMARY');
     assert.ok(summaryRes.replyMessage.includes('Rahul'));
@@ -208,7 +208,7 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(summaryRes.replyMessage.includes('2,000.00'));
 
     // 3. Friend pays back
-    const settleRes = WhatsAppParserService.processIncomingMessage(userPhone, 'Rahul paid back 1000');
+    const settleRes = await WhatsAppParserService.processIncomingMessage(userPhone, 'Rahul paid back 1000');
     assert.strictEqual(settleRes.success, true);
     assert.strictEqual(settleRes.action, 'SPLIT_SETTLED');
     assert.ok(settleRes.replyMessage.includes('Friend Settlement Recorded!'));
@@ -216,14 +216,14 @@ describe('WhatsApp Conversational Expense Engine Tests', () => {
     assert.ok(settleRes.replyMessage.includes('Fully Settled'));
   });
 
-  test('Differentiates personal memory phrases ("pizza with nitin") from actual splits ("taxi spit with nitin and vishal")', () => {
+  test('Differentiates personal memory phrases ("pizza with nitin") from actual splits ("taxi spit with nitin and vishal")', async () => {
     // Case A: Memory description "100 for pizza with nitin" -> Normal expense, NOT split
     const memorySplitInfo = WhatsAppParserService.extractSplitInfo('100 for pizza with nitin', 10000);
     assert.strictEqual(memorySplitInfo.isSplit, false);
     assert.strictEqual(memorySplitInfo.personalSharePaise, 10000);
     assert.strictEqual(memorySplitInfo.splits.length, 0);
 
-    const memoryRes = WhatsAppParserService.processIncomingMessage(userPhone, '100 for pizza with nitin');
+    const memoryRes = await WhatsAppParserService.processIncomingMessage(userPhone, '100 for pizza with nitin');
     assert.strictEqual(memoryRes.success, true);
     assert.strictEqual(memoryRes.action, 'TRANSACTION_RECORDED');
     assert.ok(memoryRes.transaction?.description.toLowerCase().includes('pizza with nitin'));

@@ -159,7 +159,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <h1 className="heading-4 sm:heading-3 tracking-tight text-slate-900 dark:text-white">
               Financial dashboard
             </h1>
-            {(!localStorage.getItem('artha_token')) && (
+            {typeof document !== 'undefined' && !document.cookie.includes('artha_csrf=') && (
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20" title="You are viewing sample financial data. Create an account or sign in to save your personal records.">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
                 Demo Mode (Sample Data)

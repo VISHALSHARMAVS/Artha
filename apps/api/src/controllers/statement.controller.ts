@@ -25,10 +25,10 @@ export class StatementController {
     }
   }
 
-  static batchImport(req: Request, res: Response, next: NextFunction): void {
+  static async batchImport(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const payload = BatchImportStatementSchema.parse(req.body);
-      const result = PdfStatementService.batchImportTransactions(
+      const result = await PdfStatementService.batchImportTransactions(
         req.userId,
         payload.account_id,
         payload.transactions

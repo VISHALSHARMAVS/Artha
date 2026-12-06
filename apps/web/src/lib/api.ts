@@ -262,19 +262,35 @@ export interface WhatsAppSimulateResponse {
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || '/api/v1';
 
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('artha_token') : null;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const method = (options.method || 'GET').toUpperCase();
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrf = getCookie('artha_csrf');
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
   }
 
   const res = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -458,6 +474,7 @@ export const api = {
     request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
   register: (data: { email: string; password: string; full_name: string; currency_code?: string }) =>
     request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+  logout: () => request<{ message: string }>('/auth/logout', { method: 'POST' }),
   getMe: () => request<AuthUser>('/auth/me'),
 
   // WhatsApp Conversational Bot & Webhook
@@ -510,11 +527,7 @@ export const api = {
 
   // Data Export
   downloadTransactionsExport: async (format: 'csv' | 'json' = 'csv') => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('artha_token') : null;
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(`${API_BASE}/reports/export?format=${format}`, { headers });
+    const res = await fetch(`${API_BASE}/reports/export?format=${format}`, { credentials: 'include' });
     if (!res.ok) throw new Error('Failed to export transaction ledger');
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
@@ -528,11 +541,7 @@ export const api = {
   },
 
   downloadSplitsExport: async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('artha_token') : null;
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(`${API_BASE}/splits/export`, { headers });
+    const res = await fetch(`${API_BASE}/splits/export`, { credentials: 'include' });
     if (!res.ok) throw new Error('Failed to export reimbursements ledger');
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);

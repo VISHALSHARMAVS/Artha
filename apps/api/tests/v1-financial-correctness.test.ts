@@ -9,7 +9,7 @@ import { DEFAULT_USER_ID } from '../src/middleware/auth.js';
 import { runSeed } from '../src/database/seed.js';
 
 describe('Artha V1 — Financial Correctness & Production Readiness Test Suite', () => {
-  before(() => runSeed());
+  before(async () => { await runSeed(); });
 
   // Test Suite 1: Money and Currency Verbalization
   describe('Money & Indian Currency Verbalization', () => {
@@ -97,24 +97,24 @@ describe('Artha V1 — Financial Correctness & Production Readiness Test Suite',
 
   // Test Suite 3: Data Export Workflows
   describe('Financial Ledger & Splits Data Export', () => {
-    test('Exports complete transaction audit trail as valid CSV', () => {
-      const csv = ReportService.exportTransactionsCsv(DEFAULT_USER_ID);
+    test('Exports complete transaction audit trail as valid CSV', async () => {
+      const csv = await ReportService.exportTransactionsCsv(DEFAULT_USER_ID);
       assert.ok(typeof csv === 'string');
       assert.ok(csv.startsWith('Date,Type'));
       assert.ok(csv.includes('Amount (INR)'));
       assert.ok(csv.includes('Is Split'));
     });
 
-    test('Exports complete transaction audit trail as valid JSON array', () => {
-      const data = ReportService.exportTransactionsJson(DEFAULT_USER_ID);
+    test('Exports complete transaction audit trail as valid JSON array', async () => {
+      const data = await ReportService.exportTransactionsJson(DEFAULT_USER_ID);
       assert.ok(Array.isArray(data));
       assert.ok(data.length > 0);
       assert.ok('amount_paise' in data[0]);
       assert.ok('description' in data[0]);
     });
 
-    test('Exports reimbursements ledger as valid CSV', () => {
-      const csv = SplitService.exportSplitsCsv(DEFAULT_USER_ID);
+    test('Exports reimbursements ledger as valid CSV', async () => {
+      const csv = await SplitService.exportSplitsCsv(DEFAULT_USER_ID);
       assert.ok(typeof csv === 'string');
       assert.ok(csv.includes('Friend Name'));
       assert.ok(csv.includes('Owed Amount (INR)'));
@@ -124,27 +124,27 @@ describe('Artha V1 — Financial Correctness & Production Readiness Test Suite',
 
   // Test Suite 4: WhatsApp Ambiguous Message Handling
   describe('WhatsApp Conversational Input Hardening', () => {
-    test('Ambiguous bare amount "500" triggers clarification prompt instead of silent logging', () => {
-      const user = UserRepository.findById(DEFAULT_USER_ID)!;
-      const res = WhatsAppParserService.parseAndRecordTransaction(user, '500');
+    test('Ambiguous bare amount "500" triggers clarification prompt instead of silent logging', async () => {
+      const user = (await UserRepository.findById(DEFAULT_USER_ID))!;
+      const res = await WhatsAppParserService.parseAndRecordTransaction(user, '500');
 
       assert.strictEqual(res.success, false);
       assert.strictEqual(res.action, 'PARSE_ERROR');
       assert.ok(res.replyMessage.includes('What did you spend'));
     });
 
-    test('Ambiguous "Rs 1200" triggers clarification prompt', () => {
-      const user = UserRepository.findById(DEFAULT_USER_ID)!;
-      const res = WhatsAppParserService.parseAndRecordTransaction(user, 'Rs 1200');
+    test('Ambiguous "Rs 1200" triggers clarification prompt', async () => {
+      const user = (await UserRepository.findById(DEFAULT_USER_ID))!;
+      const res = await WhatsAppParserService.parseAndRecordTransaction(user, 'Rs 1200');
 
       assert.strictEqual(res.success, false);
       assert.strictEqual(res.action, 'PARSE_ERROR');
       assert.ok(res.replyMessage.includes('What did you spend'));
     });
 
-    test('Clear contextual input "Petrol 500" logs transaction successfully', () => {
-      const user = UserRepository.findById(DEFAULT_USER_ID)!;
-      const res = WhatsAppParserService.parseAndRecordTransaction(user, 'Petrol 500');
+    test('Clear contextual input "Petrol 500" logs transaction successfully', async () => {
+      const user = (await UserRepository.findById(DEFAULT_USER_ID))!;
+      const res = await WhatsAppParserService.parseAndRecordTransaction(user, 'Petrol 500');
 
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.action, 'TRANSACTION_RECORDED');

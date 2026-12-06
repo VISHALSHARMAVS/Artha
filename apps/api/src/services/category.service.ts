@@ -11,7 +11,7 @@ function matchesKeyword(text: string, kw: string): boolean {
 }
 
 export class CategoryService {
-  static getCategoriesForUser(userId: string): CategoryRecord[] {
+  static async getCategoriesForUser(userId: string): Promise<CategoryRecord[]> {
     return CategoryRepository.listForUser(userId);
   }
 
@@ -19,15 +19,15 @@ export class CategoryService {
    * Smart Category Suggestion Engine (Journey B).
    * Analyzes merchant name or description using deterministic keyword and phonetic maps.
    */
-  static suggestCategory(
+  static async suggestCategory(
     description: string,
     userId: string,
     preferredType?: 'INCOME' | 'EXPENSE'
-  ): CategoryRecord | null {
+  ): Promise<CategoryRecord | null> {
     const text = description.toLowerCase().trim();
     if (!text) return null;
 
-    const categories = CategoryRepository.listForUser(userId);
+    const categories = await CategoryRepository.listForUser(userId);
 
     // 1. Direct category name match
     const directMatch = categories.find(

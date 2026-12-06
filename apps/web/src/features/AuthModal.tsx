@@ -39,7 +39,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         });
       }
 
-      localStorage.setItem('artha_token', res.token);
       onSuccess(res.user);
       onClose();
     } catch (err: any) {
@@ -65,7 +64,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       
       try {
         const res = await api.login({ email: demoEmail, password: demoPass });
-        localStorage.setItem('artha_token', res.token);
         onSuccess(res.user);
         onClose();
       } catch {
@@ -75,7 +73,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           password: demoPass,
           full_name: 'Aryan Sharma',
         });
-        localStorage.setItem('artha_token', regRes.token);
         onSuccess(regRes.user);
         onClose();
       }

@@ -2,9 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import { DashboardService } from '../services/dashboard.service.js';
 
 export class DashboardController {
-  static getOverview(req: Request, res: Response, next: NextFunction): void {
+  static async getOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = DashboardService.getOverview(req.userId);
+      const data = await DashboardService.getOverview(req.userId);
       res.json({
         success: true,
         data,

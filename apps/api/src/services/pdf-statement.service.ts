@@ -173,11 +173,11 @@ export class PdfStatementService {
 
     // Fetch existing user transactions for duplicate detection
     const db = getDb();
-    const existingRows = db.prepare(`
+    const existingRows = await db.queryAll<{ transaction_date: string; amount_paise: number; type: string; description: string }>(`
       SELECT transaction_date, amount_paise, type, description 
       FROM transactions 
       WHERE user_id = ?
-    `).all(userId) as Array<{ transaction_date: string; amount_paise: number; type: string; description: string }>;
+    `, [userId]);
 
     // Map for fast duplicate lookup
     const existingSet = new Map<string, string>();
@@ -259,7 +259,7 @@ export class PdfStatementService {
       const cleanDesc = cleanTransactionDescription(rawDesc);
 
       // Category Suggestion
-      const suggestedCategory = CategoryService.suggestCategory(cleanDesc, userId, type);
+      const suggestedCategory = await CategoryService.suggestCategory(cleanDesc, userId, type);
 
       // Duplicate Check
       const lookupKey = `${isoDate}_${amountPaise}_${type}`;
@@ -287,7 +287,7 @@ export class PdfStatementService {
   /**
    * Commits approved parsed transactions into the user's ledger atomically.
    */
-  static batchImportTransactions(
+  static async batchImportTransactions(
     userId: string,
     accountId: string,
     transactions: Array<{
@@ -297,18 +297,18 @@ export class PdfStatementService {
       amount_paise: number;
       category_id?: string;
     }>
-  ): { imported_count: number; total_amount_paise: number; new_balance_paise: number } {
-    const account = AccountRepository.findById(accountId, userId);
+  ): Promise<{ imported_count: number; total_amount_paise: number; new_balance_paise: number }> {
+    const account = await AccountRepository.findById(accountId, userId);
     if (!account) {
       throw new AppError('Destination account not found or access denied.', 404, 'ACCOUNT_NOT_FOUND');
     }
 
     let totalImportedPaise = 0;
 
-    // Atomic SQLite transaction
-    transaction(() => {
+    // Atomic transaction
+    await transaction(async () => {
       for (const tx of transactions) {
-        TransactionRepository.create({
+        await TransactionRepository.create({
           id: crypto.randomUUID(),
           user_id: userId,
           account_id: accountId,
@@ -323,7 +323,7 @@ export class PdfStatementService {
       }
     });
 
-    const updatedAccount = AccountRepository.findById(accountId, userId);
+    const updatedAccount = await AccountRepository.findById(accountId, userId);
     return {
       imported_count: transactions.length,
       total_amount_paise: totalImportedPaise,

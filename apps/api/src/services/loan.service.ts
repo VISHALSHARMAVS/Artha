@@ -9,20 +9,20 @@ import { transaction } from '../database/db.js';
 import { AppError } from '../middleware/error-handler.js';
 
 export class LoanService {
-  static getLoans(userId: string): LoanRecord[] {
+  static async getLoans(userId: string): Promise<LoanRecord[]> {
     return LoanRepository.listForUser(userId);
   }
 
-  static getLoanPayments(loanId: string, userId: string): LoanPaymentRecord[] {
-    const loan = LoanRepository.findById(loanId, userId);
+  static async getLoanPayments(loanId: string, userId: string): Promise<LoanPaymentRecord[]> {
+    const loan = await LoanRepository.findById(loanId, userId);
     if (!loan) {
       throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
     }
     return LoanRepository.listPayments(loanId, userId);
   }
 
-  static getAmortizationSchedule(loanId: string, userId: string) {
-    const loan = LoanRepository.findById(loanId, userId);
+  static async getAmortizationSchedule(loanId: string, userId: string) {
+    const loan = await LoanRepository.findById(loanId, userId);
     if (!loan) {
       throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
     }
@@ -45,8 +45,8 @@ export class LoanService {
     });
   }
 
-  static createLoan(dto: CreateLoanDTO, userId: string): LoanRecord {
-    return transaction(() => {
+  static async createLoan(dto: CreateLoanDTO, userId: string): Promise<LoanRecord> {
+    return transaction(async () => {
       const loanId = `loan_${crypto.randomUUID().slice(0, 8)}`;
       const todayIST = DateIST.toDateString();
       const firstEmiDate = dto.first_emi_date || DateIST.addMonthsClamped(dto.start_date, 1);
@@ -70,7 +70,7 @@ export class LoanService {
 
       const balanceSource: 'ESTIMATED' | 'RECONCILED' = hasExplicitOutstanding ? 'RECONCILED' : 'ESTIMATED';
 
-      const loan = LoanRepository.create({
+      const loan = await LoanRepository.create({
         id: loanId,
         user_id: userId,
         account_id: dto.account_id,
@@ -91,7 +91,7 @@ export class LoanService {
 
       // Record estimated historical repayment summary if elapsed months > 0
       if (historical.elapsedMonths > 0 && !hasExplicitOutstanding && historical.estimatedPrincipalPaidPaise > 0) {
-        LoanRepository.recordPayment({
+        await LoanRepository.recordPayment({
           id: `lp_est_${crypto.randomUUID().slice(0, 8)}`,
           loan_id: loanId,
           user_id: userId,
@@ -108,18 +108,18 @@ export class LoanService {
       // Automatically register recurring obligation for the EMI payment if account_id is present & not already registered
       if (dto.account_id && currentOutstanding > 0 && remainingMonths > 0) {
         const emiTitle = `${dto.lender_name} - ${dto.loan_name} EMI`;
-        const existingObligations = ObligationRepository.listAll(userId);
+        const existingObligations = await ObligationRepository.listAll(userId);
         const alreadyExists = existingObligations.some(
           (o) => o.title.toLowerCase() === emiTitle.toLowerCase() && o.is_active === 1
         );
 
         if (!alreadyExists) {
           const obligationId = `obl_loan_${crypto.randomUUID().slice(0, 6)}`;
-          const emiCategory = CategoryRepository.findByName('Debt & EMI', userId);
+          const emiCategory = await CategoryRepository.findByName('Debt & EMI', userId);
           const emiAnchorDay = parseInt(firstEmiDate.split('-')[2], 10) || 5;
           const nextDueDate = DateIST.addMonthsClamped(firstEmiDate, historical.elapsedMonths, emiAnchorDay);
 
-          ObligationRepository.create({
+          await ObligationRepository.create({
             id: obligationId,
             user_id: userId,
             account_id: dto.account_id,
@@ -138,9 +138,9 @@ export class LoanService {
     });
   }
 
-  static updateLoan(loanId: string, dto: UpdateLoanDTO, userId: string): LoanRecord {
-    return transaction(() => {
-      const existing = LoanRepository.findById(loanId, userId);
+  static async updateLoan(loanId: string, dto: UpdateLoanDTO, userId: string): Promise<LoanRecord> {
+    return transaction(async () => {
+      const existing = await LoanRepository.findById(loanId, userId);
       if (!existing) {
         throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
       }
@@ -158,7 +158,7 @@ export class LoanService {
           : existing.emi_amount_paise
       );
 
-      const updated = LoanRepository.update(loanId, userId, {
+      const updated = await LoanRepository.update(loanId, userId, {
         ...dto,
         emi_amount_paise: nextEmi,
       });
@@ -167,22 +167,22 @@ export class LoanService {
     });
   }
 
-  static reconcileLoan(loanId: string, userId: string, dto: ReconcileLoanDTO): LoanRecord {
-    return transaction(() => {
-      const existing = LoanRepository.findById(loanId, userId);
+  static async reconcileLoan(loanId: string, userId: string, dto: ReconcileLoanDTO): Promise<LoanRecord> {
+    return transaction(async () => {
+      const existing = await LoanRepository.findById(loanId, userId);
       if (!existing) {
         throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
       }
 
-      const updated = LoanRepository.update(loanId, userId, {
+      const updated = (await LoanRepository.update(loanId, userId, {
         current_outstanding_paise: dto.reconciled_balance_paise,
         reconciled_balance_paise: dto.reconciled_balance_paise,
         reconciled_at: dto.reconciled_at,
         remaining_months: dto.remaining_months ?? existing.remaining_months,
         balance_source: 'RECONCILED',
-      })!;
+      }))!;
 
-      LoanRepository.recordPayment({
+      await LoanRepository.recordPayment({
         id: `lp_rec_${crypto.randomUUID().slice(0, 8)}`,
         loan_id: loanId,
         user_id: userId,
@@ -199,17 +199,17 @@ export class LoanService {
     });
   }
 
-  static recordPayment(loanId: string, userId: string, dto: RecordLoanPaymentDTO): {
+  static async recordPayment(loanId: string, userId: string, dto: RecordLoanPaymentDTO): Promise<{
     loan: LoanRecord;
     payment: LoanPaymentRecord;
-  } {
-    return transaction(() => {
-      const existing = LoanRepository.findById(loanId, userId);
+  }> {
+    return transaction(async () => {
+      const existing = await LoanRepository.findById(loanId, userId);
       if (!existing) {
         throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
       }
 
-      if (dto.payment_type === 'EMI' && LoanRepository.hasPaymentOnDate(loanId, userId, dto.payment_date, 'EMI')) {
+      if (dto.payment_type === 'EMI' && (await LoanRepository.hasPaymentOnDate(loanId, userId, dto.payment_date, 'EMI'))) {
         throw new AppError('An EMI payment has already been recorded for this loan on this date.', 409, 'DUPLICATE_EMI_PAYMENT');
       }
 
@@ -236,8 +236,8 @@ export class LoanService {
       let txId: string | null = null;
       const targetAccountId = dto.account_id || existing.account_id;
       if (targetAccountId && dto.payment_type !== 'MISSED' && dto.amount_paise > 0) {
-        const emiCategory = CategoryRepository.findByName('Debt & EMI', userId);
-        const tx = TransactionRepository.create({
+        const emiCategory = await CategoryRepository.findByName('Debt & EMI', userId);
+        const tx = await TransactionRepository.create({
           id: `tx_loan_${crypto.randomUUID().slice(0, 8)}`,
           user_id: userId,
           account_id: targetAccountId,
@@ -251,13 +251,13 @@ export class LoanService {
         txId = tx.id;
       }
 
-      const updatedLoan = LoanRepository.update(loanId, userId, {
+      const updatedLoan = (await LoanRepository.update(loanId, userId, {
         current_outstanding_paise: newOutstanding,
         remaining_months: newRemainingMonths,
         balance_source: 'RECONCILED',
-      })!;
+      }))!;
 
-      const payment = LoanRepository.recordPayment({
+      const payment = await LoanRepository.recordPayment({
         id: `lp_${crypto.randomUUID().slice(0, 8)}`,
         loan_id: loanId,
         user_id: userId,
@@ -274,14 +274,14 @@ export class LoanService {
       // Link EMI payment to matching recurring obligation and advance next_due_date atomically
       if (dto.payment_type === 'EMI') {
         const expectedTitle = `${existing.lender_name} - ${existing.loan_name} EMI`.toLowerCase();
-        const obligations = ObligationRepository.listAll(userId);
+        const obligations = await ObligationRepository.listAll(userId);
         const matchingObl = obligations.find(
           (o) => o.title.toLowerCase() === expectedTitle && o.is_active === 1
         );
         if (matchingObl) {
           const anchorDay = matchingObl.due_day_of_month || parseInt(matchingObl.next_due_date.split('-')[2], 10) || 5;
           const nextDue = DateIST.addMonthsClamped(matchingObl.next_due_date, 1, anchorDay);
-          ObligationRepository.markPaidAndAdvance(matchingObl.id, userId, dto.payment_date, nextDue);
+          await ObligationRepository.markPaidAndAdvance(matchingObl.id, userId, dto.payment_date, nextDue);
         }
       }
 
@@ -293,8 +293,8 @@ export class LoanService {
    * Debt Freedom Summary (Dave Ramsey):
    * Calculates total outstanding debt, total monthly EMI burden, and exact Debt Freedom Date.
    */
-  static getDebtFreedomSummary(userId: string) {
-    const loans = LoanRepository.listForUser(userId);
+  static async getDebtFreedomSummary(userId: string) {
+    const loans = await LoanRepository.listForUser(userId);
     const totalOutstandingPaise = loans.reduce((sum, l) => sum + l.current_outstanding_paise, 0);
     const totalMonthlyEmiPaise = loans.reduce((sum, l) => sum + l.emi_amount_paise, 0);
 
@@ -328,8 +328,8 @@ export class LoanService {
   /**
    * Simulates Dave Ramsey Prepayment Accelerator for a specific loan or overall loan.
    */
-  static simulatePrepayment(loanId: string, extraMonthlyPrepaymentPaise: number, userId: string) {
-    const loan = LoanRepository.findById(loanId, userId);
+  static async simulatePrepayment(loanId: string, extraMonthlyPrepaymentPaise: number, userId: string) {
+    const loan = await LoanRepository.findById(loanId, userId);
     if (!loan) {
       throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
     }

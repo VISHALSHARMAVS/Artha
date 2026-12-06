@@ -24,9 +24,9 @@ export const App: React.FC = () => {
     if (viewParam && ['dashboard', 'transactions', 'splits', 'whatsapp', 'accounts', 'budgets', 'loans', 'reports'].includes(viewParam)) {
       return viewParam as NavigationTab;
     }
-    const token = localStorage.getItem('artha_token');
+    const hasSessionHint = typeof document !== 'undefined' && document.cookie.includes('artha_csrf=');
     const visited = localStorage.getItem('artha_visited');
-    if (!token && !visited) {
+    if (!hasSessionHint && !visited) {
       return 'landing';
     }
     return 'dashboard';
@@ -82,10 +82,12 @@ export const App: React.FC = () => {
   };
 
   const checkAuth = async () => {
-    const token = localStorage.getItem('artha_token');
-    if (!token) return;
     try {
       const u = await api.getMe();
+      if (!u || u.id === 'usr_artha_demo') {
+        setUser(null);
+        return;
+      }
       setUser(u);
       await openOnboardingIfNeeded(u);
     } catch (error) {
@@ -93,13 +95,12 @@ export const App: React.FC = () => {
         setOverviewError('Could not restore your session. Please retry when the connection is available.');
         return;
       }
-      localStorage.removeItem('artha_token');
       setUser(null);
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('artha_token');
+  const handleLogout = async () => {
+    await api.logout().catch(() => undefined);
     setUser(null);
     refreshAllData();
   };

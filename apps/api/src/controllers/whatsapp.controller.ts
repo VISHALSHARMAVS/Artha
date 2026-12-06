@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { WhatsAppParserService } from '../services/whatsapp-parser.service.js';
 import { AuthService } from '../services/auth.service.js';
 import { WhatsAppLinkService } from '../services/whatsapp-link.service.js';
@@ -72,10 +72,11 @@ export class WhatsAppController {
           for (const msg of change.value?.messages ?? []) {
             const messageText = msg.text?.body;
             if (!msg.from || !msg.id || typeof messageText !== 'string' || messageText.length > 2000) continue;
-            const result = transaction(() => {
-              const receipt = getDb().prepare(
-                'INSERT INTO whatsapp_processed_messages (id) VALUES (?) ON CONFLICT (id) DO NOTHING'
-              ).run(msg.id);
+            const result = await transaction(async () => {
+              const receipt = await getDb().execute(
+                'INSERT INTO whatsapp_processed_messages (id) VALUES (?) ON CONFLICT (id) DO NOTHING',
+                [msg.id]
+              );
               if (!receipt.changes) return null;
               return WhatsAppParserService.processIncomingMessage(msg.from, messageText);
             });
@@ -96,7 +97,7 @@ export class WhatsAppController {
   /**
    * Link user's WhatsApp phone number to their Artha account.
    */
-  static linkPhone(req: Request, res: Response): void {
+  static async linkPhone(req: Request, res: Response): Promise<void> {
     const userId = req.userId;
     const { phone_number } = req.body;
 
@@ -106,7 +107,7 @@ export class WhatsAppController {
     }
 
     try {
-      const challenge = WhatsAppLinkService.startChallenge(userId, phone_number);
+      const challenge = await WhatsAppLinkService.startChallenge(userId, phone_number);
       res.set('Cache-Control', 'no-store');
       res.status(202).json({
         success: true,
@@ -130,41 +131,46 @@ export class WhatsAppController {
    * In-App Interactive WhatsApp Simulator Endpoint.
    * Runs a simulator message only for the authenticated user's verified linked number.
    */
-  static simulateMessage(req: Request, res: Response): void {
-    const userId = req.userId;
-    const { message } = req.body;
+  static async simulateMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.userId;
+      const { message } = req.body;
 
-    if (!message || typeof message !== 'string') {
-      res.status(400).json({ success: false, error: { message: 'message is required.' } });
-      return;
-    }
+      if (!message || typeof message !== 'string') {
+        res.status(400).json({ success: false, error: { message: 'message is required.' } });
+        return;
+      }
 
-    const user = AuthService.getMe(userId);
-    if (!user.phone_number || !user.whatsapp_linked) {
-      res.status(409).json({
-        success: false,
-        error: { code: 'WHATSAPP_NOT_LINKED', message: 'Link and verify your WhatsApp number before using the simulator.' },
+      const user = await AuthService.getMe(userId);
+      if (!user.phone_number || !user.whatsapp_linked) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'WHATSAPP_NOT_LINKED', message: 'Link and verify your WhatsApp number before using the simulator.' },
+        });
+        return;
+      }
+
+      const senderPhone = normalizePhoneNumber(user.phone_number);
+      const result = await WhatsAppParserService.processIncomingMessage(senderPhone, message);
+      res.status(200).json({
+        success: true,
+        data: {
+          sender_phone: senderPhone,
+          result,
+        },
       });
-      return;
+    } catch (err) {
+      next(err);
     }
-
-    const senderPhone = normalizePhoneNumber(user.phone_number);
-    const result = WhatsAppParserService.processIncomingMessage(senderPhone, message);
-    res.status(200).json({
-      success: true,
-      data: {
-        sender_phone: senderPhone,
-        result,
-      },
-    });
   }
 
   /**
    * Get WhatsApp integration status and developer sandbox guide.
    */
-  static getStatus(req: Request, res: Response): void {
-    const userId = req.userId;
-    const user = AuthService.getMe(userId);
+  static async getStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.userId;
+      const user = await AuthService.getMe(userId);
 
     const protocol = req.protocol;
     const host = req.get('host') || 'localhost:3000';
@@ -215,6 +221,9 @@ export class WhatsAppController {
         },
       },
     });
+    } catch (err) {
+      next(err);
+    }
   }
 
   /**

@@ -17,19 +17,19 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
   let checkingAccountId = '';
   let ccAccountId = '';
 
-  before(() => {
+  before(async () => {
     DatabaseService.resetForTesting();
-    seedSystemCategories();
-    const reg = AuthService.register({
+    await seedSystemCategories();
+    const reg = await AuthService.register({
       email: `p1b_${Date.now()}@test.com`,
       password: 'Password@123',
       full_name: 'Phase 1B Tester',
     });
     userId = reg.user.id;
-    const accounts = AccountService.getAccounts(userId);
+    const accounts = await AccountService.getAccounts(userId);
     checkingAccountId = accounts[0].id;
 
-    const cc = AccountService.createAccount({
+    const cc = await AccountService.createAccount({
       name: 'HDFC Millennia CC',
       account_type: 'CREDIT_CARD',
       initial_balance_paise: -1500000, // -₹15,000 debt
@@ -38,8 +38,8 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
     ccAccountId = cc.id;
   });
 
-  test('historical loan creation computes elapsed amortization and supports statement reconciliation & prepayment', () => {
-    const loan = LoanService.createLoan({
+  test('historical loan creation computes elapsed amortization and supports statement reconciliation & prepayment', async () => {
+    const loan = await LoanService.createLoan({
       loan_name: 'Car Loan',
       lender_name: 'HDFC Bank',
       original_principal_paise: 100000000, // ₹10L
@@ -55,7 +55,7 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
     assert.strictEqual(loan.balance_source, 'ESTIMATED');
 
     // Reconcile with bank statement balance
-    const reconciled = LoanService.reconcileLoan(loan.id, userId, {
+    const reconciled = await LoanService.reconcileLoan(loan.id, userId, {
       reconciled_balance_paise: 25000000,
       reconciled_at: '2026-12-05',
       remaining_months: 3,
@@ -65,7 +65,7 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
     assert.strictEqual(reconciled.balance_source, 'RECONCILED');
 
     // Record a verified part-prepayment and verify balance decreases
-    const afterPrepay = LoanService.recordPayment(loan.id, userId, {
+    const afterPrepay = await LoanService.recordPayment(loan.id, userId, {
       amount_paise: 5000000,
       payment_date: '2026-12-06',
       payment_type: 'PREPAYMENT',
@@ -74,8 +74,8 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
     assert.strictEqual(afterPrepay.loan.current_outstanding_paise, 20000000);
   });
 
-  test('prevents duplicate EMI deduction on repeated calls and prevents CC + CC-bill double-counting', () => {
-    const ccObligation = ObligationRepository.create({
+  test('prevents duplicate EMI deduction on repeated calls and prevents CC + CC-bill double-counting', async () => {
+    const ccObligation = await ObligationRepository.create({
       id: `obl_cc_${Date.now()}`,
       user_id: userId,
       account_id: checkingAccountId,
@@ -88,15 +88,15 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
     });
     assert.ok(ccObligation.id);
 
-    const overview = DashboardService.getOverview(userId);
+    const overview = await DashboardService.getOverview(userId);
     // Unpaid CC debt is ₹15,000 AND CC Bill obligation is ₹15,000. Total CC deduction must NOT be ₹30,000!
     const safe = overview.answers.safe_to_spend;
     assert.strictEqual(safe.breakdown.unpaidCreditCardDebtPaise, 1500000);
     assert.strictEqual(safe.breakdown.upcomingObligationsTotalPaise, 0, 'CC bill obligation should not double-count unpaid CC debt');
   });
 
-  test('onboarding preserves explicit 0 reserves and 0 investments instead of injecting ₹50k/₹20k defaults', () => {
-    OnboardingService.completeOnboarding({
+  test('onboarding preserves explicit 0 reserves and 0 investments instead of injecting ₹50k/₹20k defaults', async () => {
+    await OnboardingService.completeOnboarding({
       full_name: 'Phase 1B Tester',
       email: `p1b_ob_${Date.now()}@test.com`,
       account: {
@@ -116,23 +116,23 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
       obligations: [],
     }, userId);
 
-    const overview = DashboardService.getOverview(userId);
+    const overview = await DashboardService.getOverview(userId);
     assert.strictEqual(overview.answers.safe_to_spend.emergencyReserveBufferPaise, 0);
     assert.strictEqual(overview.answers.safe_to_spend.breakdown.plannedInvestmentsPaise, 0);
     assert.ok(overview.answers.safe_to_spend.guiltFreePaise > 0);
   });
 
-  test('historical month budget evaluation does not inflate projection using current day of month', () => {
-    const categories = CategoryRepository.listForUser(userId);
+  test('historical month budget evaluation does not inflate projection using current day of month', async () => {
+    const categories = await CategoryRepository.listForUser(userId);
     const expenseCat = categories.find((c) => c.type === 'EXPENSE')!;
 
-    BudgetService.setBudget({
+    await BudgetService.setBudget({
       category_id: expenseCat.id,
       month_year: '2026-01',
       limit_paise: 1000000,
     }, userId);
 
-    TransactionService.recordTransaction({
+    await TransactionService.recordTransaction({
       account_id: checkingAccountId,
       category_id: expenseCat.id,
       type: 'EXPENSE',
@@ -141,7 +141,7 @@ describe('Phase 1B — Backend Financial Integrity Regression Suite', () => {
       transaction_date: '2026-01-15',
     }, userId);
 
-    const budgets = BudgetService.getBudgetsForMonth(userId, '2026-01');
+    const budgets = await BudgetService.getBudgetsForMonth(userId, '2026-01');
     assert.strictEqual(budgets[0].evaluation.projectedSpendPaise, 400000);
     assert.strictEqual(budgets[0].evaluation.status, 'ON_TRACK');
   });

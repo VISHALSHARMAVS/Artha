@@ -5,6 +5,7 @@ import { ObligationRepository } from '../repositories/obligation.repository.js';
 import { TransactionRepository } from '../repositories/transaction.repository.js';
 import { CategoryRepository } from '../repositories/category.repository.js';
 import { Security } from '../lib/security.js';
+import { AuthService } from './auth.service.js';
 import { getDb, transaction } from '../database/db.js';
 import { DateIST, type OnboardingPayloadDTO } from '@artha/domain';
 import type { AccountRecord } from '../repositories/account.repository.js';
@@ -16,27 +17,27 @@ export class OnboardingService {
    * Completely idempotent: editing or re-running setup updates existing profiles and
    * dedupes salary credits without duplicating transactions or accounts.
    */
-  static completeOnboarding(dto: OnboardingPayloadDTO, userId: string) {
-    return transaction(() => {
+  static async completeOnboarding(dto: OnboardingPayloadDTO, userId: string) {
+    return transaction(async () => {
       const db = getDb();
 
       // 1. Create or update user profile
-      let user = UserRepository.findById(userId);
+      let user = await UserRepository.findById(userId);
       if (!user) {
-        user = UserRepository.create({
+        user = await UserRepository.create({
           id: userId,
           email: dto.email,
           full_name: dto.full_name,
         });
       } else if (dto.full_name && dto.full_name.trim() !== user.full_name) {
-        UserRepository.updateFullName(userId, dto.full_name.trim());
-        user = UserRepository.findById(userId)!;
+        await UserRepository.updateFullName(userId, dto.full_name.trim());
+        user = (await UserRepository.findById(userId))!;
       }
 
       // 2. Primary Financial Account:
       // If an account with the same name already exists for this user, reuse and update it.
       // Otherwise, create a new financial account.
-      const existingAccounts = AccountRepository.findByUserId(userId);
+      const existingAccounts = await AccountRepository.findByUserId(userId);
       const matchingAccount = existingAccounts.find(
         (a) => a.name.trim().toLowerCase() === dto.account.name.trim().toLowerCase()
       );
@@ -47,16 +48,16 @@ export class OnboardingService {
       if (matchingAccount) {
         account = matchingAccount;
         accountId = account.id;
-        AccountRepository.updateDetails(account.id, userId, {
+        await AccountRepository.updateDetails(account.id, userId, {
           name: dto.account.name,
           account_type: dto.account.account_type,
           institution_name: dto.account.institution_name,
           balance_paise: dto.account.initial_balance_paise,
         });
-        account = AccountRepository.findById(accountId, userId)!;
+        account = (await AccountRepository.findById(accountId, userId))!;
       } else {
         accountId = `acc_${crypto.randomUUID().slice(0, 8)}`;
-        account = AccountRepository.create({
+        account = await AccountRepository.create({
           id: accountId,
           user_id: userId,
           name: dto.account.name,
@@ -68,7 +69,7 @@ export class OnboardingService {
 
       // 3. Record or update salary profile
       const salaryProfileId = `sal_${crypto.randomUUID().slice(0, 8)}`;
-      UserRepository.upsertSalaryProfile({
+      await UserRepository.upsertSalaryProfile({
         id: salaryProfileId,
         user_id: userId,
         employer_name: dto.salary_profile.employer_name,
@@ -83,47 +84,47 @@ export class OnboardingService {
       });
 
       // 4. Record or update salary transaction (IDEMPOTENT — only 1 salary transaction per month)
-      const salaryCategory = CategoryRepository.findByName('Salary & Income', userId);
+      const salaryCategory = await CategoryRepository.findByName('Salary & Income', userId);
       const today = DateIST.toDateString();
       const currentMonthPrefix = today.slice(0, 7);
 
       // Find any salary transactions in the current month
-      const existingSalaryTxs = db.prepare(`
+      const existingSalaryTxs = await db.queryAll<{ id: string; amount_paise: number }>(`
         SELECT id, amount_paise FROM transactions 
         WHERE user_id = ? 
           AND type = 'INCOME' 
           AND (category_id = ? OR description LIKE 'Salary%')
           AND transaction_date LIKE ?
         ORDER BY created_at ASC
-      `).all(userId, salaryCategory?.id || '', `${currentMonthPrefix}%`) as unknown as Array<{ id: string; amount_paise: number }>;
+      `, [userId, salaryCategory?.id || '', `${currentMonthPrefix}%`]);
 
       if (existingSalaryTxs.length > 0) {
         // Keep the primary salary transaction and update its amount and description
         const primaryTx = existingSalaryTxs[0];
-        db.prepare(`
+        await db.execute(`
           UPDATE transactions 
           SET amount_paise = ?, 
               description = ?, 
               account_id = ?,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND user_id = ?
-        `).run(
+        `, [
           dto.salary_profile.net_monthly_salary_paise,
           `Salary — ${dto.salary_profile.employer_name}`,
           accountId,
           primaryTx.id,
           userId
-        );
+        ]);
 
         // Delete any duplicate salary transactions that were previously created by re-running setup
         if (existingSalaryTxs.length > 1) {
           for (let i = 1; i < existingSalaryTxs.length; i++) {
-            db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(existingSalaryTxs[i].id, userId);
+            await db.execute('DELETE FROM transactions WHERE id = ? AND user_id = ?', [existingSalaryTxs[i].id, userId]);
           }
         }
       } else {
         // Only create an initial salary transaction if none exists for this month
-        TransactionRepository.create({
+        await TransactionRepository.create({
           id: `tx_sal_${crypto.randomUUID().slice(0, 8)}`,
           user_id: userId,
           account_id: accountId,
@@ -137,20 +138,17 @@ export class OnboardingService {
       }
 
       // 5. Replace recurring obligations cleanly (deactivate previous, insert current)
-      db.prepare('UPDATE recurring_obligations SET is_active = 0 WHERE user_id = ?').run(userId);
+      await db.execute('UPDATE recurring_obligations SET is_active = 0 WHERE user_id = ?', [userId]);
 
       for (const obl of dto.obligations) {
         const oblId = `obl_${crypto.randomUUID().slice(0, 8)}`;
-        const [yStr, mStr] = currentMonthPrefix.split('-');
-        const y = parseInt(yStr, 10);
-        const m = parseInt(mStr, 10);
         const maxDay = DateIST.getDaysInMonth(currentMonthPrefix);
         let dueDateStr = `${currentMonthPrefix}-${String(Math.min(obl.due_day_of_month, maxDay)).padStart(2, '0')}`;
         if (dueDateStr < today) {
           dueDateStr = DateIST.addMonthsClamped(dueDateStr, 1, obl.due_day_of_month);
         }
 
-        ObligationRepository.create({
+        await ObligationRepository.create({
           id: oblId,
           user_id: userId,
           account_id: accountId,
@@ -166,20 +164,18 @@ export class OnboardingService {
       // 6. If a password was provided during onboarding, hash and save it so user can log in later
       if (dto.password && dto.password.length >= 6) {
         const { hash, salt } = Security.hashPassword(dto.password);
-        UserRepository.setPassword(userId, hash, salt, dto.full_name);
+        await UserRepository.setPassword(userId, hash, salt, dto.full_name);
       }
 
-      const token = Security.generateToken({
-        userId: user.id,
-        email: user.email,
-      });
+      const { token, csrfToken } = await AuthService.createSession(user.id, user.email);
 
       return {
         user,
         account,
-        salaryProfile: UserRepository.getSalaryProfile(userId),
+        salaryProfile: await UserRepository.getSalaryProfile(userId),
         obligationsCount: dto.obligations.length,
         token,
+        csrfToken,
       };
     });
   }
@@ -187,11 +183,11 @@ export class OnboardingService {
   /**
    * Returns current onboarding/financial setup data for prefilling the setup modal when editing.
    */
-  static getCurrentSetup(userId: string) {
-    const user = UserRepository.findById(userId);
-    const accounts = AccountRepository.findByUserId(userId);
-    const salaryProfile = UserRepository.getSalaryProfile(userId);
-    const obligations = ObligationRepository.listAll(userId);
+  static async getCurrentSetup(userId: string) {
+    const user = await UserRepository.findById(userId);
+    const accounts = await AccountRepository.findByUserId(userId);
+    const salaryProfile = await UserRepository.getSalaryProfile(userId);
+    const obligations = await ObligationRepository.listAll(userId);
 
     const primaryAccount = accounts.length > 0 ? accounts[0] : null;
 

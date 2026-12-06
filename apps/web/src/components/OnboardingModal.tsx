@@ -31,7 +31,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const [accountType, setAccountType] = useState<string>('SAVINGS');
   const [initialBalancePaise, setInitialBalancePaise] = useState<number>(0);
 
-  const isEditing = Boolean(currentUser || hasLoadedExisting || (typeof window !== 'undefined' && localStorage.getItem('artha_token')));
+  const isEditing = Boolean(currentUser || hasLoadedExisting);
 
   // Keep synced with currently logged in user and prefill current setup if editing
   useEffect(() => {
@@ -176,10 +176,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           due_day_of_month: o.dueDay,
         })),
       });
-
-      if ((res as any)?.token) {
-        localStorage.setItem('artha_token', (res as any).token);
-      }
 
       if (currentUser?.id) {
         localStorage.setItem(`artha_onboarded_${currentUser.id}`, 'true');

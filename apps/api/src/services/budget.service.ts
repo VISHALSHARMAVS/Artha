@@ -4,8 +4,8 @@ import { BudgetEngine, DateIST } from '@artha/domain';
 import type { CreateBudgetDTO } from '@artha/domain';
 
 export class BudgetService {
-  static getBudgetsForMonth(userId: string, monthYear: string) {
-    const records = BudgetRepository.listForMonth(userId, monthYear);
+  static async getBudgetsForMonth(userId: string, monthYear: string) {
+    const records = await BudgetRepository.listForMonth(userId, monthYear);
     const currentMonthYear = DateIST.toMonthYear();
     const daysInMonth = DateIST.getDaysInMonth(monthYear);
 
@@ -34,7 +34,7 @@ export class BudgetService {
     });
   }
 
-  static setBudget(dto: CreateBudgetDTO, userId: string): BudgetRecord {
+  static async setBudget(dto: CreateBudgetDTO, userId: string): Promise<BudgetRecord> {
     const id = `bgt_${crypto.randomUUID().slice(0, 8)}`;
     return BudgetRepository.upsert({
       id,

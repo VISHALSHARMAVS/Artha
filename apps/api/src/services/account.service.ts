@@ -4,19 +4,19 @@ import type { CreateAccountDTO } from '@artha/domain';
 import { AppError } from '../middleware/error-handler.js';
 
 export class AccountService {
-  static getAccounts(userId: string): AccountRecord[] {
+  static async getAccounts(userId: string): Promise<AccountRecord[]> {
     return AccountRepository.findByUserId(userId);
   }
 
-  static getAccount(id: string, userId: string): AccountRecord {
-    const account = AccountRepository.findById(id, userId);
+  static async getAccount(id: string, userId: string): Promise<AccountRecord> {
+    const account = await AccountRepository.findById(id, userId);
     if (!account) {
       throw new AppError('Financial account not found', 404, 'ACCOUNT_NOT_FOUND');
     }
     return account;
   }
 
-  static createAccount(dto: CreateAccountDTO, userId: string): AccountRecord {
+  static async createAccount(dto: CreateAccountDTO, userId: string): Promise<AccountRecord> {
     const id = `acc_${crypto.randomUUID().slice(0, 8)}`;
     return AccountRepository.create({
       id,
@@ -30,11 +30,11 @@ export class AccountService {
     });
   }
 
-  static deleteAccount(id: string, userId: string): void {
-    const account = AccountRepository.findById(id, userId);
+  static async deleteAccount(id: string, userId: string): Promise<void> {
+    const account = await AccountRepository.findById(id, userId);
     if (!account) {
       throw new AppError('Financial account not found', 404, 'ACCOUNT_NOT_FOUND');
     }
-    AccountRepository.delete(id, userId);
+    await AccountRepository.delete(id, userId);
   }
 }

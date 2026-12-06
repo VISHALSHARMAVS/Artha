@@ -2,13 +2,14 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert';
 import { Security } from '../src/lib/security.js';
 import { WhatsAppLinkService } from '../src/services/whatsapp-link.service.js';
-import app from '../src/server.js';
+import app, { initializeDatabase } from '../src/server.js';
 import type { Server } from 'node:http';
 
 let server: Server;
 let BASE_URL = process.env.API_URL || '';
 
 before(async () => {
+  await initializeDatabase();
   if (!BASE_URL) {
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -356,9 +357,9 @@ describe('Artha Comprehensive End-to-End Feature & Authentication Audit', () => 
     assert.match(linkRes.body.data.verification_code, /^\d{6}$/);
 
     // The number remains unlinked until the person with that phone sends the code.
-    const wrongPhoneConfirm = WhatsAppLinkService.confirmFromWhatsApp('919999999999', linkRes.body.data.verification_code);
+    const wrongPhoneConfirm = await WhatsAppLinkService.confirmFromWhatsApp('919999999999', linkRes.body.data.verification_code);
     assert.strictEqual(wrongPhoneConfirm, null);
-    const linkedUser = WhatsAppLinkService.confirmFromWhatsApp(testUserPhone, linkRes.body.data.verification_code);
+    const linkedUser = await WhatsAppLinkService.confirmFromWhatsApp(testUserPhone, linkRes.body.data.verification_code);
     assert.strictEqual(linkedUser?.id, userId);
     assert.strictEqual(linkedUser?.whatsapp_linked, 1);
 

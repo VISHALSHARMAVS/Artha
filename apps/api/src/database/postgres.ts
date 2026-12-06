@@ -2,6 +2,10 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+// Parse PostgreSQL BIGINT (OID 20) and NUMERIC (OID 1700) into safe JS numbers for paise arithmetic
+pg.types.setTypeParser(20, (val: string) => Number(val));
+pg.types.setTypeParser(1700, (val: string) => Number(val));
+
 export class PostgresService {
   private static pool: pg.Pool | null = null;
 
@@ -16,21 +20,24 @@ export class PostgresService {
         throw new Error('DATABASE_URL is not configured');
       }
 
-      const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+      const parsed = new URL(connectionString);
+      const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+      for (const key of ['sslmode', 'sslcert', 'sslrootcert', 'sslkey']) {
+        parsed.searchParams.delete(key);
+      }
 
       this.pool = new Pool({
-        connectionString,
-        ssl: isLocal ? false : true,
-        max: 10,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 5000,
+        connectionString: parsed.href,
+        ssl: isLocal ? false : { rejectUnauthorized: true },
+        max: Number(process.env.PG_POOL_MAX || 15),
+        idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS || 30000),
+        connectionTimeoutMillis: Number(process.env.PG_CONNECTION_TIMEOUT_MS || 5000),
+        statement_timeout: Number(process.env.PG_QUERY_TIMEOUT_MS || 12000),
       });
 
       this.pool.on('error', (err) => {
         console.error('Unexpected error on idle PostgreSQL client:', err);
       });
-
-      console.log('🐘 PostgreSQL pool initialized with connection string target.');
     }
     return this.pool;
   }
@@ -43,6 +50,15 @@ export class PostgresService {
     } catch (err: any) {
       return { ok: false, error: err.message };
     }
+  }
+
+  static getPoolMetrics() {
+    if (!this.pool) return null;
+    return {
+      totalCount: this.pool.totalCount,
+      idleCount: this.pool.idleCount,
+      waitingCount: this.pool.waitingCount,
+    };
   }
 
   static async close(): Promise<void> {

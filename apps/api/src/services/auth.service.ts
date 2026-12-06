@@ -1,22 +1,41 @@
 import crypto from 'node:crypto';
 import { UserRepository, UserRecord } from '../repositories/user.repository.js';
 import { AccountRepository } from '../repositories/account.repository.js';
+import { SessionRepository } from '../repositories/session.repository.js';
 import { Security } from '../lib/security.js';
 import { AppError } from '../middleware/error-handler.js';
 import { transaction } from '../database/db.js';
 import type { RegisterDTO, LoginDTO, AuthResponse } from '@artha/domain';
 
+export interface AuthSessionResult extends AuthResponse {
+  csrfToken: string;
+}
+
 export class AuthService {
+  static async createSession(userId: string, email: string): Promise<{ token: string; csrfToken: string }> {
+    const jti = crypto.randomUUID();
+    const csrfToken = Security.generateCsrfToken();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await SessionRepository.create({
+      userId,
+      tokenJti: jti,
+      csrfToken,
+      expiresAt,
+    });
+    const token = Security.generateToken({ userId, email, jti });
+    return { token, csrfToken };
+  }
+
   /**
    * Register a new user account with secure scrypt password hashing.
    * Isolates financial data strictly to the newly created user_id.
    */
-  static register(dto: RegisterDTO): AuthResponse {
-    return transaction(() => {
+  static async register(dto: RegisterDTO): Promise<AuthSessionResult> {
+    return transaction(async () => {
       const cleanEmail = dto.email.trim().toLowerCase();
 
       // 1. Check uniqueness of email
-      const existing = UserRepository.findByEmail(cleanEmail);
+      const existing = await UserRepository.findByEmail(cleanEmail);
       if (existing) {
         throw new AppError('An account with this email address already exists. Please sign in.', 409, 'EMAIL_EXISTS');
       }
@@ -26,7 +45,7 @@ export class AuthService {
       const userId = `usr_${crypto.randomUUID().slice(0, 10)}`;
 
       // 3. Create user record
-      const user = UserRepository.createWithPassword({
+      const user = await UserRepository.createWithPassword({
         id: userId,
         email: cleanEmail,
         full_name: dto.full_name.trim(),
@@ -36,7 +55,7 @@ export class AuthService {
 
       // 4. Automatically create an initial default account so user can immediately record expenses
       const accountId = `acc_${crypto.randomUUID().slice(0, 8)}`;
-      AccountRepository.create({
+      await AccountRepository.create({
         id: accountId,
         user_id: userId,
         name: 'Primary Bank Account',
@@ -46,11 +65,8 @@ export class AuthService {
         balance_paise: 0,
       });
 
-      // 5. Generate signed JWT token
-      const token = Security.generateToken({
-        userId: user.id,
-        email: user.email,
-      });
+      // 5. Generate signed JWT token + persisted session
+      const { token, csrfToken } = await AuthService.createSession(user.id, user.email);
 
       return {
         user: {
@@ -61,6 +77,7 @@ export class AuthService {
           created_at: user.created_at,
         },
         token,
+        csrfToken,
       };
     });
   }
@@ -68,9 +85,9 @@ export class AuthService {
   /**
    * Authenticates user credentials and returns signed session token.
    */
-  static login(dto: LoginDTO): AuthResponse {
+  static async login(dto: LoginDTO): Promise<AuthSessionResult> {
     const cleanEmail = dto.email.trim().toLowerCase();
-    const user = UserRepository.findByEmail(cleanEmail);
+    const user = await UserRepository.findByEmail(cleanEmail);
     if (!user) {
       throw new AppError('No account found with this email. Click "Create Account" below to register.', 401, 'INVALID_CREDENTIALS');
     }
@@ -89,10 +106,7 @@ export class AuthService {
       throw new AppError('Incorrect password. Please verify your credentials.', 401, 'INVALID_CREDENTIALS');
     }
 
-    const token = Security.generateToken({
-      userId: user.id,
-      email: user.email,
-    });
+    const { token, csrfToken } = await AuthService.createSession(user.id, user.email);
 
     return {
       user: {
@@ -103,15 +117,21 @@ export class AuthService {
         created_at: user.created_at,
       },
       token,
+      csrfToken,
     };
   }
 
-  static getMe(userId: string): UserRecord {
-    const user = UserRepository.findById(userId);
+  static async logout(jti?: string): Promise<void> {
+    if (jti) {
+      await SessionRepository.revokeByJti(jti);
+    }
+  }
+
+  static async getMe(userId: string): Promise<UserRecord> {
+    const user = await UserRepository.findById(userId);
     if (!user) {
       throw new AppError('User profile not found.', 404, 'USER_NOT_FOUND');
     }
     return user;
   }
-
 }

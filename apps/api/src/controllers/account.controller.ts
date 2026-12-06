@@ -2,36 +2,36 @@ import { Request, Response, NextFunction } from 'express';
 import { AccountService } from '../services/account.service.js';
 
 export class AccountController {
-  static list(req: Request, res: Response, next: NextFunction): void {
+  static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const accounts = AccountService.getAccounts(req.userId);
+      const accounts = await AccountService.getAccounts(req.userId);
       res.json({ success: true, data: accounts });
     } catch (error) {
       next(error);
     }
   }
 
-  static getById(req: Request, res: Response, next: NextFunction): void {
+  static async getById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const account = AccountService.getAccount(req.params.id, req.userId);
+      const account = await AccountService.getAccount(req.params.id, req.userId);
       res.json({ success: true, data: account });
     } catch (error) {
       next(error);
     }
   }
 
-  static create(req: Request, res: Response, next: NextFunction): void {
+  static async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const created = AccountService.createAccount(req.body, req.userId);
+      const created = await AccountService.createAccount(req.body, req.userId);
       res.status(201).json({ success: true, data: created });
     } catch (error) {
       next(error);
     }
   }
 
-  static delete(req: Request, res: Response, next: NextFunction): void {
+  static async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      AccountService.deleteAccount(req.params.id, req.userId);
+      await AccountService.deleteAccount(req.params.id, req.userId);
       res.json({ success: true, message: 'Account deleted successfully' });
     } catch (error) {
       next(error);

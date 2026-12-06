@@ -1,9 +1,9 @@
 import { getDb, transaction } from '../database/db.js';
 import { AccountRepository } from './account.repository.js';
-import type { SplitReceivable } from '@artha/domain';
+import { DateIST, type SplitReceivable } from '@artha/domain';
 
 export class SplitRepository {
-  static listByUser(userId: string, isSettled?: boolean): SplitReceivable[] {
+  static async listByUser(userId: string, isSettled?: boolean): Promise<SplitReceivable[]> {
     const db = getDb();
     let query = `
       SELECT s.*, 
@@ -24,74 +24,80 @@ export class SplitRepository {
 
     query += ` ORDER BY s.created_at DESC`;
 
-    return db.prepare(query).all(...params) as unknown as SplitReceivable[];
+    return db.queryAll<SplitReceivable>(query, params);
   }
 
-  static listByTransaction(transactionId: string): SplitReceivable[] {
+  static async listByTransaction(transactionId: string): Promise<SplitReceivable[]> {
     const db = getDb();
-    return db.prepare(`
-      SELECT * FROM split_receivables WHERE transaction_id = ? ORDER BY created_at ASC
-    `).all(transactionId) as unknown as SplitReceivable[];
+    return db.queryAll<SplitReceivable>(
+      `SELECT * FROM split_receivables WHERE transaction_id = ? ORDER BY created_at ASC`,
+      [transactionId]
+    );
   }
 
-  static findById(id: string, userId: string): SplitReceivable | null {
+  static async findById(id: string, userId: string): Promise<SplitReceivable | null> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT s.*, 
-             t.description as transaction_description, 
-             t.transaction_date,
-             a.name as settled_account_name
-      FROM split_receivables s
-      JOIN transactions t ON t.id = s.transaction_id
-      LEFT JOIN accounts a ON a.id = s.settled_account_id
-      WHERE s.id = ? AND s.user_id = ?
-    `).get(id, userId) as unknown as SplitReceivable | undefined;
-
+    const row = await db.queryOne<SplitReceivable>(
+      `SELECT s.*, 
+              t.description as transaction_description, 
+              t.transaction_date,
+              a.name as settled_account_name
+       FROM split_receivables s
+       JOIN transactions t ON t.id = s.transaction_id
+       LEFT JOIN accounts a ON a.id = s.settled_account_id
+       WHERE s.id = ? AND s.user_id = ?`,
+      [id, userId]
+    );
     return row || null;
   }
 
-  static findPendingByFriendName(userId: string, friendName: string): SplitReceivable | null {
+  static async findPendingByFriendName(userId: string, friendName: string): Promise<SplitReceivable | null> {
     const db = getDb();
     const wild = `%${friendName.trim().toLowerCase()}%`;
-    const row = db.prepare(`
-      SELECT s.*, 
-             t.description as transaction_description, 
-             t.transaction_date,
-             a.name as settled_account_name
-      FROM split_receivables s
-      JOIN transactions t ON t.id = s.transaction_id
-      LEFT JOIN accounts a ON a.id = s.settled_account_id
-      WHERE s.user_id = ? AND LOWER(s.friend_name) LIKE ? AND s.is_settled = 0
-      ORDER BY s.created_at DESC
-      LIMIT 1
-    `).get(userId, wild) as unknown as SplitReceivable | undefined;
-
+    const row = await db.queryOne<SplitReceivable>(
+      `SELECT s.*, 
+              t.description as transaction_description, 
+              t.transaction_date,
+              a.name as settled_account_name
+       FROM split_receivables s
+       JOIN transactions t ON t.id = s.transaction_id
+       LEFT JOIN accounts a ON a.id = s.settled_account_id
+       WHERE s.user_id = ? AND LOWER(s.friend_name) LIKE ? AND s.is_settled = 0
+       ORDER BY s.created_at DESC
+       LIMIT 1`,
+      [userId, wild]
+    );
     return row || null;
   }
 
-  static getSummary(userId: string): {
+  static async getSummary(userId: string): Promise<{
     totalReceivablePaise: number;
     totalSettledPaise: number;
     pendingCount: number;
-  } {
+  }> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT 
-        COALESCE(SUM(CASE WHEN is_settled = 0 THEN (amount_paise - settled_amount_paise) ELSE 0 END), 0) as "totalReceivable",
-        COALESCE(SUM(settled_amount_paise), 0) as "totalSettled",
-        COUNT(CASE WHEN is_settled = 0 THEN 1 END) as "pendingCount"
-      FROM split_receivables
-      WHERE user_id = ?
-    `).get(userId) as { totalReceivable: number; totalSettled: number; pendingCount: number };
+    const row = await db.queryOne<{
+      totalReceivable: number;
+      totalSettled: number;
+      pendingCount: number;
+    }>(
+      `SELECT 
+         COALESCE(SUM(CASE WHEN is_settled = 0 THEN (amount_paise - settled_amount_paise) ELSE 0 END), 0) as "totalReceivable",
+         COALESCE(SUM(settled_amount_paise), 0) as "totalSettled",
+         COUNT(CASE WHEN is_settled = 0 THEN 1 END) as "pendingCount"
+       FROM split_receivables
+       WHERE user_id = ?`,
+      [userId]
+    );
 
     return {
-      totalReceivablePaise: row.totalReceivable,
-      totalSettledPaise: row.totalSettled,
-      pendingCount: row.pendingCount,
+      totalReceivablePaise: Number(row?.totalReceivable || 0),
+      totalSettledPaise: Number(row?.totalSettled || 0),
+      pendingCount: Number(row?.pendingCount || 0),
     };
   }
 
-  static settle(
+  static async settle(
     id: string,
     userId: string,
     data: {
@@ -99,65 +105,49 @@ export class SplitRepository {
       settled_amount_paise?: number;
       settled_at?: string;
     }
-  ): SplitReceivable {
-    return transaction(() => {
-      const existing = this.findById(id, userId);
-      if (!existing) {
-        throw new Error('Split receivable record not found');
-      }
-
-      if (existing.is_settled) {
-        throw new Error('This split has already been marked as fully settled');
-      }
+  ): Promise<SplitReceivable> {
+    return transaction(async () => {
+      const existing = await this.findById(id, userId);
+      if (!existing) throw new Error('Split receivable record not found');
+      if (existing.is_settled) throw new Error('This split has already been marked as fully settled');
 
       const db = getDb();
       const outstanding = existing.amount_paise - existing.settled_amount_paise;
       const amountToSettle = data.settled_amount_paise ? Math.min(data.settled_amount_paise, outstanding) : outstanding;
+      if (amountToSettle <= 0) throw new Error('Settlement amount must be positive');
 
-      if (amountToSettle <= 0) {
-        throw new Error('Settlement amount must be positive');
-      }
-
-      // Credit the designated settlement account
-      AccountRepository.adjustBalance(data.account_id, amountToSettle);
+      await AccountRepository.adjustBalance(data.account_id, amountToSettle);
 
       const newSettledAmount = existing.settled_amount_paise + amountToSettle;
       const isFullySettled = newSettledAmount >= existing.amount_paise ? 1 : 0;
-      const settledDate = data.settled_at || new Date().toISOString().slice(0, 10);
+      const settledDate = data.settled_at || DateIST.toDateString();
 
-      db.prepare(`
-        UPDATE split_receivables
-        SET settled_amount_paise = ?,
-            is_settled = ?,
-            settled_at = ?,
-            settled_account_id = ?,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND user_id = ?
-      `).run(
-        newSettledAmount,
-        isFullySettled,
-        settledDate,
-        data.account_id,
-        id,
-        userId
+      await db.execute(
+        `UPDATE split_receivables
+         SET settled_amount_paise = ?,
+             is_settled = ?,
+             settled_at = ?,
+             settled_account_id = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND user_id = ?`,
+        [newSettledAmount, isFullySettled, settledDate, data.account_id, id, userId]
       );
 
-      return this.findById(id, userId)!;
+      return (await this.findById(id, userId))!;
     });
   }
 
-  static delete(id: string, userId: string): boolean {
-    return transaction(() => {
-      const existing = this.findById(id, userId);
+  static async delete(id: string, userId: string): Promise<boolean> {
+    return transaction(async () => {
+      const existing = await this.findById(id, userId);
       if (!existing) return false;
 
-      // If already settled, rollback the balance credit on the settled account
       if (existing.settled_amount_paise > 0 && existing.settled_account_id) {
-        AccountRepository.adjustBalance(existing.settled_account_id, -existing.settled_amount_paise);
+        await AccountRepository.adjustBalance(existing.settled_account_id, -existing.settled_amount_paise);
       }
 
       const db = getDb();
-      db.prepare('DELETE FROM split_receivables WHERE id = ? AND user_id = ?').run(id, userId);
+      await db.execute('DELETE FROM split_receivables WHERE id = ? AND user_id = ?', [id, userId]);
       return true;
     });
   }

@@ -19,22 +19,22 @@ interface LinkChallenge {
 }
 
 export class WhatsAppLinkService {
-  static startChallenge(userId: string, rawPhoneNumber: string): {
+  static async startChallenge(userId: string, rawPhoneNumber: string): Promise<{
     phone_number: string;
     verification_code: string;
     expires_at: string;
-  } {
+  }> {
     const normalizedPhone = normalizePhoneNumber(rawPhoneNumber);
     const digitCount = normalizedPhone.replace(/\D/g, '').length;
     if (digitCount < 10 || digitCount > 15) {
       throw new AppError('Enter a valid WhatsApp phone number.', 400, 'INVALID_PHONE_NUMBER');
     }
 
-    if (!UserRepository.findById(userId)) {
+    if (!(await UserRepository.findById(userId))) {
       throw new AppError('User profile not found.', 404, 'USER_NOT_FOUND');
     }
 
-    const owner = UserRepository.findByPhoneNumber(normalizedPhone);
+    const owner = await UserRepository.findByPhoneNumber(normalizedPhone);
     if (owner?.id === userId && owner.whatsapp_linked) {
       throw new AppError('This WhatsApp number is already linked to your account.', 409, 'PHONE_ALREADY_LINKED');
     }
@@ -43,9 +43,9 @@ export class WhatsAppLinkService {
     }
 
     const db = getDb();
-    const existingChallenges = db.prepare(`
+    const existingChallenges = await db.queryAll<{ user_id: string; expires_at: string }>(`
       SELECT user_id, expires_at FROM whatsapp_link_challenges WHERE phone_number = ?
-    `).all(normalizedPhone) as Array<{ user_id: string; expires_at: string }>;
+    `, [normalizedPhone]);
     const activeOtherUserChallenge = existingChallenges.find((challenge) =>
       challenge.user_id !== userId && Date.parse(challenge.expires_at) > Date.now()
     );
@@ -65,13 +65,12 @@ export class WhatsAppLinkService {
     const verificationCode = String(crypto.randomInt(100000, 1000000));
     const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
 
-    transaction(() => {
-      db.prepare('DELETE FROM whatsapp_link_challenges WHERE user_id = ? OR phone_number = ?')
-        .run(userId, normalizedPhone);
-      db.prepare(`
+    await transaction(async () => {
+      await db.execute('DELETE FROM whatsapp_link_challenges WHERE user_id = ? OR phone_number = ?', [userId, normalizedPhone]);
+      await db.execute(`
         INSERT INTO whatsapp_link_challenges (id, user_id, phone_number, code_hash, expires_at)
         VALUES (?, ?, ?, ?, ?)
-      `).run(id, userId, normalizedPhone, Security.hashWhatsAppLinkCode(id, verificationCode), expiresAt);
+      `, [id, userId, normalizedPhone, Security.hashWhatsAppLinkCode(id, verificationCode), expiresAt]);
     });
 
     return {
@@ -81,42 +80,42 @@ export class WhatsAppLinkService {
     };
   }
 
-  static confirmFromWhatsApp(rawSenderPhone: string, verificationCode: string): UserRecord | null {
+  static async confirmFromWhatsApp(rawSenderPhone: string, verificationCode: string): Promise<UserRecord | null> {
     const normalizedPhone = normalizePhoneNumber(rawSenderPhone);
     const db = getDb();
-    const challenge = db.prepare(`
+    const challenge = await db.queryOne<LinkChallenge>(`
       SELECT id, user_id, phone_number, code_hash, expires_at, attempts
       FROM whatsapp_link_challenges WHERE phone_number = ?
-    `).get(normalizedPhone) as unknown as LinkChallenge | undefined;
+    `, [normalizedPhone]);
 
     if (!challenge) return null;
 
     if (Date.parse(challenge.expires_at) <= Date.now() || challenge.attempts >= MAX_CODE_ATTEMPTS) {
-      db.prepare('DELETE FROM whatsapp_link_challenges WHERE id = ?').run(challenge.id);
+      await db.execute('DELETE FROM whatsapp_link_challenges WHERE id = ?', [challenge.id]);
       return null;
     }
 
     if (!Security.verifyWhatsAppLinkCode(challenge.id, verificationCode, challenge.code_hash)) {
       const attempts = challenge.attempts + 1;
       if (attempts >= MAX_CODE_ATTEMPTS) {
-        db.prepare('DELETE FROM whatsapp_link_challenges WHERE id = ?').run(challenge.id);
+        await db.execute('DELETE FROM whatsapp_link_challenges WHERE id = ?', [challenge.id]);
       } else {
-        db.prepare('UPDATE whatsapp_link_challenges SET attempts = ? WHERE id = ?').run(attempts, challenge.id);
+        await db.execute('UPDATE whatsapp_link_challenges SET attempts = ? WHERE id = ?', [attempts, challenge.id]);
       }
       return null;
     }
 
-    const owner = UserRepository.findByPhoneNumber(normalizedPhone);
+    const owner = await UserRepository.findByPhoneNumber(normalizedPhone);
     if (owner && owner.id !== challenge.user_id) {
-      db.prepare('DELETE FROM whatsapp_link_challenges WHERE id = ?').run(challenge.id);
+      await db.execute('DELETE FROM whatsapp_link_challenges WHERE id = ?', [challenge.id]);
       return null;
     }
 
     let linkedUser: UserRecord | null = null;
-    transaction(() => {
-      UserRepository.linkPhoneNumber(challenge.user_id, normalizedPhone);
-      db.prepare('DELETE FROM whatsapp_link_challenges WHERE id = ?').run(challenge.id);
-      linkedUser = UserRepository.findById(challenge.user_id);
+    await transaction(async () => {
+      await UserRepository.linkPhoneNumber(challenge.user_id, normalizedPhone);
+      await db.execute('DELETE FROM whatsapp_link_challenges WHERE id = ?', [challenge.id]);
+      linkedUser = (await UserRepository.findById(challenge.user_id)) ?? null;
     });
 
     return linkedUser;

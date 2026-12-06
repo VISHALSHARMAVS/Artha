@@ -12,17 +12,15 @@ export interface InvestmentRecord {
 }
 
 export class InvestmentRepository {
-  static listForUser(userId: string): InvestmentRecord[] {
+  static async listForUser(userId: string): Promise<InvestmentRecord[]> {
     const db = getDb();
-    const rows = db.prepare(`
-      SELECT * FROM investments
-      WHERE user_id = ?
-      ORDER BY current_value_paise DESC
-    `).all(userId) as unknown as InvestmentRecord[];
-    return rows;
+    return db.queryAll<InvestmentRecord>(
+      `SELECT * FROM investments WHERE user_id = ? ORDER BY current_value_paise DESC`,
+      [userId]
+    );
   }
 
-  static create(data: {
+  static async create(data: {
     id: string;
     user_id: string;
     name: string;
@@ -30,35 +28,36 @@ export class InvestmentRepository {
     invested_amount_paise: number;
     current_value_paise: number;
     last_updated_date: string;
-  }): InvestmentRecord {
+  }): Promise<InvestmentRecord> {
     const db = getDb();
-    db.prepare(`
-      INSERT INTO investments (id, user_id, name, asset_class, invested_amount_paise, current_value_paise, last_updated_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      data.id,
-      data.user_id,
-      data.name,
-      data.asset_class,
-      data.invested_amount_paise,
-      data.current_value_paise,
-      data.last_updated_date
+    await db.execute(
+      `INSERT INTO investments (id, user_id, name, asset_class, invested_amount_paise, current_value_paise, last_updated_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.id,
+        data.user_id,
+        data.name,
+        data.asset_class,
+        data.invested_amount_paise,
+        data.current_value_paise,
+        data.last_updated_date,
+      ]
     );
 
-    const row = db.prepare('SELECT * FROM investments WHERE id = ?').get(data.id) as unknown as InvestmentRecord;
-    return row;
+    return (await db.queryOne<InvestmentRecord>('SELECT * FROM investments WHERE id = ?', [data.id]))!;
   }
 
-  static getPortfolioTotal(userId: string): { investedPaise: number; currentValuePaise: number } {
+  static async getPortfolioTotal(userId: string): Promise<{ investedPaise: number; currentValuePaise: number }> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT 
-        COALESCE(SUM(invested_amount_paise), 0) as "investedPaise",
-        COALESCE(SUM(current_value_paise), 0) as "currentValuePaise"
-      FROM investments
-      WHERE user_id = ?
-    `).get(userId) as unknown as { investedPaise: number; currentValuePaise: number };
+    const row = await db.queryOne<{ investedPaise: number; currentValuePaise: number }>(
+      `SELECT 
+         COALESCE(SUM(invested_amount_paise), 0) as "investedPaise",
+         COALESCE(SUM(current_value_paise), 0) as "currentValuePaise"
+       FROM investments
+       WHERE user_id = ?`,
+      [userId]
+    );
 
-    return row;
+    return row || { investedPaise: 0, currentValuePaise: 0 };
   }
 }

@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { OnboardingService } from '../services/onboarding.service.js';
+import { setSessionCookies } from './auth.controller.js';
 
 export class OnboardingController {
-  static getCurrent(req: Request, res: Response, next: NextFunction): void {
+  static async getCurrent(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = OnboardingService.getCurrentSetup(req.userId);
+      const data = await OnboardingService.getCurrentSetup(req.userId);
       res.json({
         success: true,
         data,
@@ -14,9 +15,10 @@ export class OnboardingController {
     }
   }
 
-  static submit(req: Request, res: Response, next: NextFunction): void {
+  static async submit(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = OnboardingService.completeOnboarding(req.body, req.userId);
+      const result = await OnboardingService.completeOnboarding(req.body, req.userId);
+      setSessionCookies(res, result.token, result.csrfToken);
       res.status(201).json({
         success: true,
         data: result,

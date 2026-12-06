@@ -19,7 +19,6 @@ export interface LoanRecord {
   balance_source?: 'ESTIMATED' | 'RECONCILED' | 'STATEMENT';
   created_at: string;
   updated_at?: string;
-  // Joins
   account_name?: string;
 }
 
@@ -39,30 +38,31 @@ export interface LoanPaymentRecord {
 }
 
 export class LoanRepository {
-  static listForUser(userId: string): LoanRecord[] {
+  static async listForUser(userId: string): Promise<LoanRecord[]> {
     const db = getDb();
-    const rows = db.prepare(`
-      SELECT l.*, a.name as account_name
-      FROM loans l
-      LEFT JOIN accounts a ON a.id = l.account_id
-      WHERE l.user_id = ?
-      ORDER BY l.created_at DESC
-    `).all(userId) as unknown as LoanRecord[];
-    return rows;
+    return db.queryAll<LoanRecord>(
+      `SELECT l.*, a.name as account_name
+       FROM loans l
+       LEFT JOIN accounts a ON a.id = l.account_id
+       WHERE l.user_id = ?
+       ORDER BY l.created_at DESC`,
+      [userId]
+    );
   }
 
-  static findById(id: string, userId: string): LoanRecord | null {
+  static async findById(id: string, userId: string): Promise<LoanRecord | null> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT l.*, a.name as account_name
-      FROM loans l
-      LEFT JOIN accounts a ON a.id = l.account_id
-      WHERE l.id = ? AND l.user_id = ?
-    `).get(id, userId) as unknown as LoanRecord | undefined;
+    const row = await db.queryOne<LoanRecord>(
+      `SELECT l.*, a.name as account_name
+       FROM loans l
+       LEFT JOIN accounts a ON a.id = l.account_id
+       WHERE l.id = ? AND l.user_id = ?`,
+      [id, userId]
+    );
     return row || null;
   }
 
-  static create(data: {
+  static async create(data: {
     id: string;
     user_id: string;
     account_id?: string;
@@ -79,43 +79,44 @@ export class LoanRepository {
     reconciled_at?: string;
     reconciled_balance_paise?: number;
     balance_source?: 'ESTIMATED' | 'RECONCILED' | 'STATEMENT';
-  }): LoanRecord {
+  }): Promise<LoanRecord> {
     const db = getDb();
     const outstanding = data.current_outstanding_paise ?? data.original_principal_paise;
     const remaining = data.remaining_months ?? data.tenure_months;
 
-    db.prepare(`
-      INSERT INTO loans (
-        id, user_id, account_id, loan_name, lender_name,
-        original_principal_paise, current_outstanding_paise,
-        annual_interest_rate, tenure_months, remaining_months,
-        emi_amount_paise, start_date, first_emi_date,
-        reconciled_at, reconciled_balance_paise, balance_source
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      data.id,
-      data.user_id,
-      data.account_id || null,
-      data.loan_name,
-      data.lender_name,
-      data.original_principal_paise,
-      outstanding,
-      data.annual_interest_rate,
-      data.tenure_months,
-      remaining,
-      data.emi_amount_paise,
-      data.start_date,
-      data.first_emi_date || null,
-      data.reconciled_at || null,
-      data.reconciled_balance_paise ?? null,
-      data.balance_source || 'ESTIMATED'
+    await db.execute(
+      `INSERT INTO loans (
+         id, user_id, account_id, loan_name, lender_name,
+         original_principal_paise, current_outstanding_paise,
+         annual_interest_rate, tenure_months, remaining_months,
+         emi_amount_paise, start_date, first_emi_date,
+         reconciled_at, reconciled_balance_paise, balance_source
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.id,
+        data.user_id,
+        data.account_id || null,
+        data.loan_name,
+        data.lender_name,
+        data.original_principal_paise,
+        outstanding,
+        data.annual_interest_rate,
+        data.tenure_months,
+        remaining,
+        data.emi_amount_paise,
+        data.start_date,
+        data.first_emi_date || null,
+        data.reconciled_at || null,
+        data.reconciled_balance_paise ?? null,
+        data.balance_source || 'ESTIMATED',
+      ]
     );
 
-    return this.findById(data.id, data.user_id)!;
+    return (await this.findById(data.id, data.user_id))!;
   }
 
-  static update(id: string, userId: string, data: Partial<{
+  static async update(id: string, userId: string, data: Partial<{
     loan_name: string;
     lender_name: string;
     account_id: string | null;
@@ -127,7 +128,7 @@ export class LoanRepository {
     reconciled_at: string | null;
     reconciled_balance_paise: number | null;
     balance_source: 'ESTIMATED' | 'RECONCILED' | 'STATEMENT';
-  }>): LoanRecord | null {
+  }>): Promise<LoanRecord | null> {
     const db = getDb();
     const updates: string[] = [];
     const params: any[] = [];
@@ -147,32 +148,34 @@ export class LoanRepository {
     if (updates.length > 0) {
       updates.push('updated_at = CURRENT_TIMESTAMP');
       params.push(id, userId);
-      db.prepare(`UPDATE loans SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`).run(...params);
+      await db.execute(`UPDATE loans SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`, params);
     }
 
     return this.findById(id, userId);
   }
 
-  static listPayments(loanId: string, userId: string): LoanPaymentRecord[] {
+  static async listPayments(loanId: string, userId: string): Promise<LoanPaymentRecord[]> {
     const db = getDb();
-    return db.prepare(`
-      SELECT * FROM loan_payments
-      WHERE loan_id = ? AND user_id = ?
-      ORDER BY payment_date DESC, created_at DESC
-    `).all(loanId, userId) as unknown as LoanPaymentRecord[];
+    return db.queryAll<LoanPaymentRecord>(
+      `SELECT * FROM loan_payments
+       WHERE loan_id = ? AND user_id = ?
+       ORDER BY payment_date DESC, created_at DESC`,
+      [loanId, userId]
+    );
   }
 
-  static hasPaymentOnDate(loanId: string, userId: string, paymentDate: string, paymentType: string): boolean {
+  static async hasPaymentOnDate(loanId: string, userId: string, paymentDate: string, paymentType: string): Promise<boolean> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT id FROM loan_payments
-      WHERE loan_id = ? AND user_id = ? AND payment_date = ? AND payment_type = ?
-      LIMIT 1
-    `).get(loanId, userId, paymentDate, paymentType);
+    const row = await db.queryOne(
+      `SELECT id FROM loan_payments
+       WHERE loan_id = ? AND user_id = ? AND payment_date = ? AND payment_type = ?
+       LIMIT 1`,
+      [loanId, userId, paymentDate, paymentType]
+    );
     return Boolean(row);
   }
 
-  static recordPayment(data: {
+  static async recordPayment(data: {
     id: string;
     loan_id: string;
     user_id: string;
@@ -184,28 +187,29 @@ export class LoanRepository {
     payment_type: 'EMI' | 'PREPAYMENT' | 'MISSED' | 'RECONCILIATION';
     source: 'VERIFIED' | 'ESTIMATED';
     notes?: string;
-  }): LoanPaymentRecord {
+  }): Promise<LoanPaymentRecord> {
     const db = getDb();
-    db.prepare(`
-      INSERT INTO loan_payments (
-        id, loan_id, user_id, transaction_id, payment_date,
-        amount_paise, principal_paise, interest_paise,
-        payment_type, source, notes
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      data.id,
-      data.loan_id,
-      data.user_id,
-      data.transaction_id || null,
-      data.payment_date,
-      data.amount_paise,
-      data.principal_paise,
-      data.interest_paise,
-      data.payment_type,
-      data.source,
-      data.notes || ''
+    await db.execute(
+      `INSERT INTO loan_payments (
+         id, loan_id, user_id, transaction_id, payment_date,
+         amount_paise, principal_paise, interest_paise,
+         payment_type, source, notes
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.id,
+        data.loan_id,
+        data.user_id,
+        data.transaction_id || null,
+        data.payment_date,
+        data.amount_paise,
+        data.principal_paise,
+        data.interest_paise,
+        data.payment_type,
+        data.source,
+        data.notes || '',
+      ]
     );
-    return db.prepare('SELECT * FROM loan_payments WHERE id = ?').get(data.id) as unknown as LoanPaymentRecord;
+    return (await db.queryOne<LoanPaymentRecord>('SELECT * FROM loan_payments WHERE id = ?', [data.id]))!;
   }
 }

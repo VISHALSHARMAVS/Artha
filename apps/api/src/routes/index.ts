@@ -12,6 +12,7 @@ import { StatementController } from '../controllers/statement.controller.js';
 import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { validateBody } from '../middleware/validate.js';
+import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
   authIpRateLimiter,
   authAccountRateLimiter,
@@ -47,6 +48,7 @@ export const router = Router();
 // Authentication & Multi-User Management
 router.post('/auth/register', authIpRateLimiter, validateBody(RegisterSchema), AuthController.register);
 router.post('/auth/login', authIpRateLimiter, authAccountRateLimiter, validateBody(LoginSchema), AuthController.login);
+router.post('/auth/logout', AuthController.logout);
 router.get('/auth/me', AuthController.me);
 
 // Dashboard overview
@@ -62,8 +64,8 @@ router.delete('/accounts/:id', AccountController.delete);
 router.get('/transactions', TransactionController.list);
 router.post('/transactions/undo', TransactionController.undo);
 router.get('/transactions/:id', TransactionController.getById);
-router.post('/transactions', validateBody(CreateTransactionSchema), TransactionController.create);
-router.post('/transactions/quick-add', validateBody(QuickAddTransactionSchema), TransactionController.quickAdd);
+router.post('/transactions', idempotencyMiddleware, validateBody(CreateTransactionSchema), TransactionController.create);
+router.post('/transactions/quick-add', idempotencyMiddleware, validateBody(QuickAddTransactionSchema), TransactionController.quickAdd);
 router.put('/transactions/:id', validateBody(UpdateTransactionSchema), TransactionController.update);
 router.delete('/transactions/:id', TransactionController.delete);
 
@@ -71,7 +73,7 @@ router.delete('/transactions/:id', TransactionController.delete);
 router.get('/splits', SplitController.list);
 router.get('/splits/summary', SplitController.summary);
 router.get('/splits/export', SplitController.exportCsv);
-router.post('/splits/:id/settle', validateBody(SettleSplitSchema), SplitController.settle);
+router.post('/splits/:id/settle', idempotencyMiddleware, validateBody(SettleSplitSchema), SplitController.settle);
 router.delete('/splits/:id', SplitController.delete);
 
 // Bank Statement PDF Import
@@ -92,7 +94,7 @@ router.get('/loans/freedom-summary', LoanController.freedomSummary);
 router.post('/loans/simulate-prepayment', validateBody(SimulatePrepaymentSchema), LoanController.simulatePrepayment);
 router.get('/loans/:id/schedule', LoanController.getSchedule);
 router.get('/loans/:id/payments', LoanController.listPayments);
-router.post('/loans/:id/payments', validateBody(RecordLoanPaymentSchema), LoanController.recordPayment);
+router.post('/loans/:id/payments', idempotencyMiddleware, validateBody(RecordLoanPaymentSchema), LoanController.recordPayment);
 router.post('/loans/:id/reconcile', validateBody(ReconcileLoanSchema), LoanController.reconcile);
 router.put('/loans/:id', validateBody(UpdateLoanSchema), LoanController.update);
 router.post('/loans/preview', validateBody(LoanPreviewSchema), LoanController.preview);

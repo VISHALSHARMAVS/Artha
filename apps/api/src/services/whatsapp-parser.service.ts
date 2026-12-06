@@ -35,7 +35,7 @@ export class WhatsAppParserService {
   /**
    * Process an incoming text message from a WhatsApp phone number.
    */
-  static processIncomingMessage(rawSenderPhone: string, messageText: string): WhatsAppParsedResult {
+  static async processIncomingMessage(rawSenderPhone: string, messageText: string): Promise<WhatsAppParsedResult> {
     const trimmed = (messageText || '').trim();
     if (!trimmed) {
       return {
@@ -49,7 +49,7 @@ export class WhatsAppParserService {
     // confirmed by a message from the phone number being linked.
     const linkCodeMatch = trimmed.match(/^link\s+(\d{6})$/i);
     if (linkCodeMatch) {
-      const linkedUser = WhatsAppLinkService.confirmFromWhatsApp(rawSenderPhone, linkCodeMatch[1]);
+      const linkedUser = await WhatsAppLinkService.confirmFromWhatsApp(rawSenderPhone, linkCodeMatch[1]);
       return linkedUser
         ? {
             success: true,
@@ -71,7 +71,7 @@ export class WhatsAppParserService {
       };
     }
 
-    const user = UserRepository.findByPhoneNumber(rawSenderPhone);
+    const user = await UserRepository.findByPhoneNumber(rawSenderPhone);
     if (!user?.whatsapp_linked) {
       return {
         success: false,
@@ -172,10 +172,10 @@ _Zero manual forms. Categorized automatically._`,
     return patterns.some(p => text === p || text.startsWith(p));
   }
 
-  private static handleUndoQuery(user: UserRecord): WhatsAppParsedResult {
+  private static async handleUndoQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
     try {
-      const undone = TransactionService.undoLatestTransaction(user.id);
-      const overview = DashboardService.getOverview(user.id);
+      const undone = await TransactionService.undoLatestTransaction(user.id);
+      const overview = await DashboardService.getOverview(user.id);
       const formattedAmount = Money.fromPaise(undone.amount_paise).format();
       const updatedLiquid = Money.fromPaise(overview.answers.total_liquid_paise).format();
       const safeDaily = Money.fromPaise(overview.answers.safe_to_spend.dailySafePaise).format();
@@ -286,9 +286,9 @@ _To edit or recategorize transactions, you can also open the Transactions tab on
     return null;
   }
 
-  private static handleSplitsSummaryQuery(user: UserRecord): WhatsAppParsedResult {
-    const pending = SplitRepository.listByUser(user.id, false);
-    const summary = SplitRepository.getSummary(user.id);
+  private static async handleSplitsSummaryQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
+    const pending = await SplitRepository.listByUser(user.id, false);
+    const summary = await SplitRepository.getSummary(user.id);
 
     if (pending.length === 0) {
       return {
@@ -321,11 +321,11 @@ _e.g. *"${pending[0]?.friend_name || 'Rahul'} paid back ${Money.fromPaise(pendin
     };
   }
 
-  private static handleFriendSettlement(
+  private static async handleFriendSettlement(
     user: UserRecord,
     match: { friendName: string; amountPaise?: number }
-  ): WhatsAppParsedResult {
-    const receivable = SplitRepository.findPendingByFriendName(user.id, match.friendName);
+  ): Promise<WhatsAppParsedResult> {
+    const receivable = await SplitRepository.findPendingByFriendName(user.id, match.friendName);
     if (!receivable) {
       return {
         success: false,
@@ -334,7 +334,7 @@ _e.g. *"${pending[0]?.friend_name || 'Rahul'} paid back ${Money.fromPaise(pendin
       };
     }
 
-    const accounts = AccountRepository.findByUserId(user.id);
+    const accounts = await AccountRepository.findByUserId(user.id);
     const depositAccount = accounts.find(a => a.account_type === 'SAVINGS' || a.account_type === 'CHECKING') || accounts[0];
     if (!depositAccount) {
       return {
@@ -345,12 +345,12 @@ _e.g. *"${pending[0]?.friend_name || 'Rahul'} paid back ${Money.fromPaise(pendin
     }
 
     try {
-      const settled = SplitService.settleReceivable(receivable.id, user.id, {
+      const settled = await SplitService.settleReceivable(receivable.id, user.id, {
         account_id: depositAccount.id,
         settled_amount_paise: match.amountPaise,
       });
 
-      const overview = DashboardService.getOverview(user.id);
+      const overview = await DashboardService.getOverview(user.id);
       const settledFormatted = Money.fromPaise(match.amountPaise || (receivable.amount_paise - receivable.settled_amount_paise)).format();
       const remainingPaise = receivable.amount_paise - settled.settled_amount_paise;
       const remainingFormatted = Money.fromPaise(remainingPaise).format();
@@ -387,8 +387,8 @@ _(Neutral recovery — NOT counted as taxable income, keeping your telemetry pur
     return text === 'help' || text === 'hi' || text === 'hello' || text === 'start' || text === '?';
   }
 
-  private static handleRunwayQuery(user: UserRecord): WhatsAppParsedResult {
-    const overview = DashboardService.getOverview(user.id);
+  private static async handleRunwayQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
+    const overview = await DashboardService.getOverview(user.id);
     const safe = overview.answers.safe_to_spend;
     const liquid = Money.fromPaise(overview.answers.total_liquid_paise).format();
     const months = safe.freedomRunwayMonths || 0;
@@ -410,8 +410,8 @@ _If you stop working today, your liquid reserves will support your lifestyle for
     };
   }
 
-  private static handleGuiltFreeQuery(user: UserRecord): WhatsAppParsedResult {
-    const overview = DashboardService.getOverview(user.id);
+  private static async handleGuiltFreeQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
+    const overview = await DashboardService.getOverview(user.id);
     const safe = overview.answers.safe_to_spend;
     const guiltFree = Money.fromPaise(safe.guiltFreePaise ?? safe.safeAmountPaise).format();
     const safeDaily = Money.fromPaise(safe.dailySafePaise).format();
@@ -432,8 +432,8 @@ _Your rent, EMIs, and monthly savings allocation are already 100% locked and saf
     };
   }
 
-  private static handleDebtQuery(user: UserRecord): WhatsAppParsedResult {
-    const summary = LoanService.getDebtFreedomSummary(user.id);
+  private static async handleDebtQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
+    const summary = await LoanService.getDebtFreedomSummary(user.id);
 
     let reply = '';
     if (summary.isDebtFree) {
@@ -465,8 +465,8 @@ _Tip: Prepaying just ₹2,500 extra toward your principal each month can shave m
     };
   }
 
-  private static handleBalanceQuery(user: UserRecord): WhatsAppParsedResult {
-    const overview = DashboardService.getOverview(user.id);
+  private static async handleBalanceQuery(user: UserRecord): Promise<WhatsAppParsedResult> {
+    const overview = await DashboardService.getOverview(user.id);
     const liquid = Money.fromPaise(overview.answers.total_liquid_paise).format();
     const income = Money.fromPaise(overview.answers.income_mtd_paise).format();
     const expense = Money.fromPaise(overview.answers.expense_mtd_paise).format();
@@ -501,8 +501,8 @@ _For ${user.full_name}_
    * Petrol 2000
    * Paid 1.5 k for groceries
    */
-  static parseAndRecordBatchTransactions(user: UserRecord, lines: string[]): WhatsAppParsedResult {
-    const accounts = AccountRepository.findByUserId(user.id);
+  static async parseAndRecordBatchTransactions(user: UserRecord, lines: string[]): Promise<WhatsAppParsedResult> {
+    const accounts = await AccountRepository.findByUserId(user.id);
     if (!accounts || accounts.length === 0) {
       return {
         success: false,
@@ -531,7 +531,7 @@ _For ${user.full_name}_
 
       const txType = this.detectTransactionType(line);
       const description = this.extractDescription(line, extractedAmount.rawMatch, txType);
-      const categorySuggestion = CategoryService.suggestCategory(description, user.id);
+      const categorySuggestion = await CategoryService.suggestCategory(description, user.id);
 
       // Account selection for this line
       const lowerLine = line.toLowerCase();
@@ -541,7 +541,7 @@ _For ${user.full_name}_
         if (cardAcc) accountForLine = cardAcc;
       }
 
-      const recorded = TransactionService.recordTransaction({
+      const recorded = await TransactionService.recordTransaction({
         account_id: accountForLine.id,
         category_id: categorySuggestion?.id,
         type: txType,
@@ -575,7 +575,7 @@ _For ${user.full_name}_
     }
 
     // Immediate financial health velocity feedback
-    const overview = DashboardService.getOverview(user.id);
+    const overview = await DashboardService.getOverview(user.id);
     const safeDaily = Money.fromPaise(overview.answers.safe_to_spend.dailySafePaise).format();
     const updatedLiquid = Money.fromPaise(overview.answers.total_liquid_paise).format();
 
@@ -617,7 +617,7 @@ _(Reply *"Undo"* anytime to revert this entry)_`;
   /**
    * Natural Language Parsing Engine for Indian English & Hinglish expense notes.
    */
-  static parseAndRecordTransaction(user: UserRecord, text: string): WhatsAppParsedResult {
+  static async parseAndRecordTransaction(user: UserRecord, text: string): Promise<WhatsAppParsedResult> {
     // 1. Extract Amount
     const extractedAmount = this.extractAmount(text);
     if (!extractedAmount) {
@@ -645,10 +645,10 @@ _(Reply *"Undo"* anytime to revert this entry)_`;
     }
 
     // 4. Suggest Category
-    const categorySuggestion = CategoryService.suggestCategory(description, user.id);
+    const categorySuggestion = await CategoryService.suggestCategory(description, user.id);
 
     // 5. Select Default Account for User
-    const accounts = AccountRepository.findByUserId(user.id);
+    const accounts = await AccountRepository.findByUserId(user.id);
     if (!accounts || accounts.length === 0) {
       return {
         success: false,
@@ -671,7 +671,7 @@ _(Reply *"Undo"* anytime to revert this entry)_`;
       : { isSplit: false, personalSharePaise: extractedAmount.amountPaise, splits: [] };
 
     const today = new Date().toISOString().slice(0, 10);
-    const recorded = TransactionService.recordTransaction({
+    const recorded = await TransactionService.recordTransaction({
       account_id: selectedAccount.id,
       category_id: categorySuggestion?.id,
       type: txType,
@@ -684,7 +684,7 @@ _(Reply *"Undo"* anytime to revert this entry)_`;
     }, user.id);
 
     // 7. Fetch updated financial overview for high-value immediate feedback
-    const overview = DashboardService.getOverview(user.id);
+    const overview = await DashboardService.getOverview(user.id);
     const formattedAmount = Money.fromPaise(extractedAmount.amountPaise).format();
     const safeDaily = Money.fromPaise(overview.answers.safe_to_spend.dailySafePaise).format();
     const updatedLiquid = Money.fromPaise(overview.answers.total_liquid_paise).format();

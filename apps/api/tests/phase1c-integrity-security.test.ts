@@ -26,7 +26,7 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
 
   before(async () => {
     DatabaseService.resetForTesting();
-    seedSystemCategories();
+    await seedSystemCategories();
     await new Promise<void>((resolve) => {
       server = app.listen(0, () => {
         const addr = server.address() as { port: number };
@@ -35,27 +35,27 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       });
     });
 
-    const reg = AuthService.register({
+    const reg = await AuthService.register({
       email: `p1c_${Date.now()}@test.com`,
       password: 'Password@123',
       full_name: 'Phase 1C User',
     });
     userId = reg.user.id;
     userToken = reg.token;
-    bankId = AccountService.getAccounts(userId)[0].id;
-    AccountService.createAccount({
+    bankId = (await AccountService.getAccounts(userId))[0].id;
+    await AccountService.createAccount({
       name: 'HDFC Card A',
       account_type: 'CREDIT_CARD',
       initial_balance_paise: -1500000, // ₹15,000 total debt (₹10k billed + ₹5k unbilled)
       credit_limit_paise: 10000000,
     }, userId);
-    AccountService.createAccount({
+    await AccountService.createAccount({
       name: 'ICICI Card B',
       account_type: 'CREDIT_CARD',
       initial_balance_paise: 0, // ₹0 debt
       credit_limit_paise: 10000000,
     }, userId);
-    const accs = AccountService.getAccounts(userId);
+    const accs = await AccountService.getAccounts(userId);
     cardAId = accs.find((a) => a.name === 'HDFC Card A')!.id;
     cardBId = accs.find((a) => a.name === 'ICICI Card B')!.id;
   });
@@ -64,10 +64,10 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
     server.close();
   });
 
-  test('per-card CC obligation linkage does not mask unrelated Card B bill with Card A debt', () => {
+  test('per-card CC obligation linkage does not mask unrelated Card B bill with Card A debt', async () => {
     // Card A has ₹15,000 debt and a ₹10,000 linked CC bill (should cap Card A at ₹15,000, not ₹25,000).
     // Card B has ₹0 current balance, but a ₹8,000 linked CC bill due (must NOT be masked by Card A's ₹15k!).
-    ObligationRepository.create({
+    await ObligationRepository.create({
       id: `obl_card_a_${Date.now()}`,
       user_id: userId,
       account_id: bankId,
@@ -79,7 +79,7 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       next_due_date: '2026-12-20',
       is_credit_card_bill: true,
     });
-    ObligationRepository.create({
+    await ObligationRepository.create({
       id: `obl_card_b_${Date.now()}`,
       user_id: userId,
       account_id: bankId,
@@ -92,7 +92,7 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       is_credit_card_bill: true,
     });
 
-    const overview = DashboardService.getOverview(userId);
+    const overview = await DashboardService.getOverview(userId);
     // Expected CC + CC-bill total = max(15k, 10k) + max(0, 8k) = 23,00,000 paise (₹23,000)
     const totalCcAndObl =
       overview.answers.safe_to_spend.breakdown.unpaidCreditCardDebtPaise +
@@ -100,8 +100,8 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
     assert.strictEqual(totalCcAndObl, 2300000);
   });
 
-  test('recording a loan EMI payment automatically advances its recurring obligation so it is not double-deducted', () => {
-    const loan = LoanService.createLoan({
+  test('recording a loan EMI payment automatically advances its recurring obligation so it is not double-deducted', async () => {
+    const loan = await LoanService.createLoan({
       loan_name: 'Bike Loan',
       lender_name: 'Bajaj',
       original_principal_paise: 12000000,
@@ -112,28 +112,28 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       account_id: bankId,
     }, userId);
 
-    const beforeObls = ObligationRepository.listAll(userId).filter((o) => o.title.includes('Bike Loan'));
+    const beforeObls = (await ObligationRepository.listAll(userId)).filter((o) => o.title.includes('Bike Loan'));
     assert.strictEqual(beforeObls.length, 1);
     const dueBefore = beforeObls[0].next_due_date;
 
-    LoanService.recordPayment(loan.id, userId, {
+    await LoanService.recordPayment(loan.id, userId, {
       amount_paise: 1000000,
       payment_date: dueBefore,
       payment_type: 'EMI',
       account_id: bankId,
     });
 
-    const afterObls = ObligationRepository.listAll(userId).filter((o) => o.title.includes('Bike Loan'));
+    const afterObls = (await ObligationRepository.listAll(userId)).filter((o) => o.title.includes('Bike Loan'));
     assert.ok(afterObls[0].next_due_date > dueBefore, 'EMI payment must advance recurring obligation next_due_date');
   });
 
-  test('refund transactions offset category spending instead of inflating monthly income', () => {
-    const cats = CategoryRepository.listForUser(userId);
+  test('refund transactions offset category spending instead of inflating monthly income', async () => {
+    const cats = await CategoryRepository.listForUser(userId);
     const shoppingCat = cats.find((c) => c.name === 'Shopping')!;
     const month = '2026-05';
 
-    BudgetService.setBudget({ category_id: shoppingCat.id, month_year: month, limit_paise: 1000000 }, userId);
-    TransactionService.recordTransaction({
+    await BudgetService.setBudget({ category_id: shoppingCat.id, month_year: month, limit_paise: 1000000 }, userId);
+    await TransactionService.recordTransaction({
       account_id: bankId,
       category_id: shoppingCat.id,
       type: 'EXPENSE',
@@ -141,7 +141,7 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       description: 'Jacket order',
       transaction_date: `${month}-10`,
     }, userId);
-    TransactionService.recordTransaction({
+    await TransactionService.recordTransaction({
       account_id: bankId,
       category_id: shoppingCat.id,
       type: 'INCOME',
@@ -151,13 +151,13 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       transaction_date: `${month}-12`,
     }, userId);
 
-    const budgets = BudgetService.getBudgetsForMonth(userId, month);
+    const budgets = await BudgetService.getBudgetsForMonth(userId, month);
     const shopBudget = budgets.find((b) => b.category_id === shoppingCat.id)!;
     assert.strictEqual(shopBudget.spent_paise, 300000);
   });
 
-  test('flags incomplete profile when essential_living_expenses_paise is null (unknown)', () => {
-    UserRepository.upsertSalaryProfile({
+  test('flags incomplete profile when essential_living_expenses_paise is null (unknown)', async () => {
+    await UserRepository.upsertSalaryProfile({
       id: `sal_inc_${Date.now()}`,
       user_id: userId,
       employer_name: 'TechCo',
@@ -165,7 +165,7 @@ describe('Phase 1C — Multi-Card, Obligation Linkage, Refunds, Migration & Rate
       pay_day_of_month: 1,
       essential_living_expenses_paise: null,
     });
-    const overview = DashboardService.getOverview(userId);
+    const overview = await DashboardService.getOverview(userId);
     assert.strictEqual(overview.profile_status.needs_profile_review, true);
     assert.ok(overview.profile_status.missing_fields.includes('essential_living_expenses_paise'));
   });

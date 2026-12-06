@@ -24,6 +24,7 @@ function getJwtSecret(): string {
 export interface TokenPayload {
   userId: string;
   email: string;
+  jti?: string;
   iat: number;
   exp: number;
 }
@@ -68,14 +69,20 @@ export class Security {
     return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
   }
 
+  static generateCsrfToken(): string {
+    return crypto.randomBytes(24).toString('base64url');
+  }
+
   /**
    * Generates a signed, URL-safe JWT (HMAC-SHA256) valid for 7 days.
    */
-  static generateToken(payload: { userId: string; email: string }): string {
+  static generateToken(payload: { userId: string; email: string; jti?: string }): string {
     const header = { alg: 'HS256', typ: 'JWT' };
     const now = Math.floor(Date.now() / 1000);
     const fullPayload: TokenPayload = {
-      ...payload,
+      userId: payload.userId,
+      email: payload.email,
+      jti: payload.jti ?? crypto.randomUUID(),
       iat: now,
       exp: now + 7 * 24 * 60 * 60, // 7 days expiration
     };

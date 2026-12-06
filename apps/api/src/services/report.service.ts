@@ -2,8 +2,7 @@ import { TransactionRepository } from '../repositories/transaction.repository.js
 import { getDb } from '../database/db.js';
 
 export class ReportService {
-  static getCashFlowHistory(userId: string, months = 6) {
-    const db = getDb();
+  static async getCashFlowHistory(userId: string, months = 6) {
     const results = [];
     const now = new Date();
 
@@ -14,7 +13,7 @@ export class ReportService {
       const monthYear = `${year}-${month}`;
       const monthLabel = d.toLocaleString('en-US', { month: 'short', year: '2-digit' });
 
-      const totals = TransactionRepository.getMonthTotals(userId, monthYear);
+      const totals = await TransactionRepository.getMonthTotals(userId, monthYear);
       const netSavingsPaise = totals.incomePaise - totals.expensePaise;
 
       results.push({
@@ -29,8 +28,8 @@ export class ReportService {
     return results;
   }
 
-  static getCategoryBreakdown(userId: string, monthYear: string) {
-    const categories = TransactionRepository.getCategorySpending(userId, monthYear);
+  static async getCategoryBreakdown(userId: string, monthYear: string) {
+    const categories = await TransactionRepository.getCategorySpending(userId, monthYear);
     const totalSpent = categories.reduce((sum, c) => sum + c.totalPaise, 0);
 
     return categories.map((cat) => ({
@@ -42,9 +41,9 @@ export class ReportService {
   /**
    * Generates a CSV string of the complete transaction audit ledger for the user.
    */
-  static exportTransactionsCsv(userId: string): string {
+  static async exportTransactionsCsv(userId: string): Promise<string> {
     const db = getDb();
-    const rows = db.prepare(`
+    const rows = await db.queryAll<any>(`
       SELECT 
         t.transaction_date,
         t.type,
@@ -63,7 +62,7 @@ export class ReportService {
       LEFT JOIN accounts da ON da.id = t.destination_account_id
       WHERE t.user_id = ?
       ORDER BY t.transaction_date DESC, t.created_at DESC
-    `).all(userId) as any[];
+    `, [userId]);
 
     const headers = ['Date', 'Type', 'Amount (INR)', 'Description', 'Category', 'Account', 'Destination Account', 'Is Split', 'Personal Share (INR)', 'Notes', 'Transaction ID'];
     const escapeCsv = (val: any) => {
@@ -94,9 +93,9 @@ export class ReportService {
   /**
    * Generates a JSON array of the complete transaction audit ledger for the user.
    */
-  static exportTransactionsJson(userId: string): any[] {
+  static async exportTransactionsJson(userId: string): Promise<any[]> {
     const db = getDb();
-    return db.prepare(`
+    return db.queryAll<any>(`
       SELECT 
         t.id,
         t.transaction_date,
@@ -117,6 +116,6 @@ export class ReportService {
       LEFT JOIN accounts da ON da.id = t.destination_account_id
       WHERE t.user_id = ?
       ORDER BY t.transaction_date DESC, t.created_at DESC
-    `).all(userId) as any[];
+    `, [userId]);
   }
 }

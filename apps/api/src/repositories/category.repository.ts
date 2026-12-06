@@ -1,5 +1,4 @@
 import { getDb } from '../database/db.js';
-import type { TransactionType } from '@artha/domain';
 
 export interface CategoryRecord {
   id: string;
@@ -14,46 +13,48 @@ export interface CategoryRecord {
 }
 
 export class CategoryRepository {
-  static listForUser(userId: string): CategoryRecord[] {
+  static async listForUser(userId: string): Promise<CategoryRecord[]> {
     const db = getDb();
-    const rows = db.prepare(`
-      SELECT * FROM categories 
-      WHERE user_id = ? OR is_system = 1
-      ORDER BY type DESC, name ASC
-    `).all(userId) as unknown as CategoryRecord[];
-    return rows;
+    return db.queryAll<CategoryRecord>(
+      `SELECT * FROM categories 
+       WHERE user_id = ? OR is_system = 1
+       ORDER BY type DESC, name ASC`,
+      [userId]
+    );
   }
 
-  static findById(id: string): CategoryRecord | null {
+  static async findById(id: string): Promise<CategoryRecord | null> {
     const db = getDb();
-    const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(id) as unknown as CategoryRecord | undefined;
+    const row = await db.queryOne<CategoryRecord>('SELECT * FROM categories WHERE id = ?', [id]);
     return row || null;
   }
 
-  static findByName(name: string, userId: string): CategoryRecord | null {
+  static async findByName(name: string, userId: string): Promise<CategoryRecord | null> {
     const db = getDb();
-    const row = db.prepare(`
-      SELECT * FROM categories 
-      WHERE (user_id = ? OR is_system = 1) AND LOWER(name) = LOWER(?)
-      LIMIT 1
-    `).get(userId, name) as unknown as CategoryRecord | undefined;
+    const row = await db.queryOne<CategoryRecord>(
+      `SELECT * FROM categories 
+       WHERE (user_id = ? OR is_system = 1) AND LOWER(name) = LOWER(?)
+       LIMIT 1`,
+      [userId, name]
+    );
     return row || null;
   }
 
-  static create(data: {
+  static async create(data: {
     id: string;
     user_id: string;
     name: string;
     type: 'INCOME' | 'EXPENSE';
     icon_name: string;
     color_hex: string;
-  }): CategoryRecord {
+  }): Promise<CategoryRecord> {
     const db = getDb();
-    db.prepare(`
-      INSERT INTO categories (id, user_id, name, type, icon_name, color_hex, is_system)
-      VALUES (?, ?, ?, ?, ?, ?, 0)
-    `).run(data.id, data.user_id, data.name, data.type, data.icon_name, data.color_hex);
+    await db.execute(
+      `INSERT INTO categories (id, user_id, name, type, icon_name, color_hex, is_system)
+       VALUES (?, ?, ?, ?, ?, ?, 0)`,
+      [data.id, data.user_id, data.name, data.type, data.icon_name, data.color_hex]
+    );
 
-    return this.findById(data.id)!;
+    return (await this.findById(data.id))!;
   }
 }
