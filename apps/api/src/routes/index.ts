@@ -22,6 +22,9 @@ import {
   QuickAddTransactionSchema,
   CreateBudgetSchema,
   CreateLoanSchema,
+  UpdateLoanSchema,
+  RecordLoanPaymentSchema,
+  ReconcileLoanSchema,
   LoanPreviewSchema,
   SimulatePrepaymentSchema,
   CategorySuggestSchema,
@@ -82,6 +85,10 @@ router.get('/loans', LoanController.list);
 router.get('/loans/freedom-summary', LoanController.freedomSummary);
 router.post('/loans/simulate-prepayment', validateBody(SimulatePrepaymentSchema), LoanController.simulatePrepayment);
 router.get('/loans/:id/schedule', LoanController.getSchedule);
+router.get('/loans/:id/payments', LoanController.listPayments);
+router.post('/loans/:id/payments', validateBody(RecordLoanPaymentSchema), LoanController.recordPayment);
+router.post('/loans/:id/reconcile', validateBody(ReconcileLoanSchema), LoanController.reconcile);
+router.put('/loans/:id', validateBody(UpdateLoanSchema), LoanController.update);
 router.post('/loans/preview', validateBody(LoanPreviewSchema), LoanController.preview);
 router.post('/loans', validateBody(CreateLoanSchema), LoanController.create);
 

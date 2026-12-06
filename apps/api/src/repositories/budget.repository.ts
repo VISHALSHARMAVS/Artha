@@ -1,4 +1,5 @@
 import { getDb } from '../database/db.js';
+import { DateIST } from '@artha/domain';
 
 export interface BudgetRecord {
   id: string;
@@ -20,7 +21,7 @@ export class BudgetRepository {
   static listForMonth(userId: string, monthYear: string): BudgetRecord[] {
     const db = getDb();
     const start = `${monthYear}-01`;
-    const end = `${monthYear}-31`;
+    const end = DateIST.getLastDayOfMonth(monthYear);
 
     const rows = db.prepare(`
       SELECT 

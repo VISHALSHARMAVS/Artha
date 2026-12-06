@@ -4,7 +4,7 @@ import { ObligationRepository } from '../repositories/obligation.repository.js';
 import { UserRepository } from '../repositories/user.repository.js';
 import { InvestmentRepository } from '../repositories/investment.repository.js';
 import { LoanRepository } from '../repositories/loan.repository.js';
-import { SafeToSpendCalculator, ObligationItem } from '@artha/domain';
+import { SafeToSpendCalculator, ObligationItem, DateIST } from '@artha/domain';
 
 export class DashboardService {
   /**
@@ -16,11 +16,12 @@ export class DashboardService {
    * 5. How much can I safely spend?
    */
   static getOverview(userId: string) {
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = String(now.getMonth() + 1).padStart(2, '0');
-    const monthYear = `${currentYear}-${currentMonth}`;
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = DateIST.toDateString();
+    const monthYear = DateIST.toMonthYear();
+    const [currentYearStr, currentMonthStr] = monthYear.split('-');
+    const currentYear = parseInt(currentYearStr, 10);
+    const currentMonthIdx = parseInt(currentMonthStr, 10) - 1;
+    const todayDayIST = DateIST.getDayOfMonth();
 
     // 1. Account balances & liquid assets
     const accounts = AccountRepository.findByUserId(userId);
@@ -48,34 +49,55 @@ export class DashboardService {
     );
 
     const payDay = salaryProfile?.pay_day_of_month || 1;
-    const emergencyBufferPaise = salaryProfile?.emergency_fund_target_paise ?? (isSetupComplete ? 5000000 : 0);
+    // Preserve explicit 0 values; never fabricate unconfigured ₹50,000 defaults
+    const emergencyBufferPaise = salaryProfile?.emergency_fund_target_paise ?? 0;
+    const existingEmergencyReservePaise = salaryProfile?.existing_emergency_reserve_paise ?? 0;
+    const monthlyEmergencyContributionPaise = salaryProfile?.monthly_emergency_contribution_paise ?? 0;
+    const essentialLivingExpensesPaise = salaryProfile?.essential_living_expenses_paise ?? 0;
     const plannedInvestmentsPaise = salaryProfile?.monthly_savings_target_paise ?? 0;
 
-    // Calculate next salary date
+    // Calculate next salary date deterministically in IST
     let nextSalaryYear = currentYear;
-    let nextSalaryMonth = now.getMonth(); // 0-indexed
-    if (now.getDate() >= payDay) {
+    let nextSalaryMonth = currentMonthIdx; // 0-indexed
+    if (todayDayIST >= payDay) {
       nextSalaryMonth += 1;
       if (nextSalaryMonth > 11) {
         nextSalaryMonth = 0;
         nextSalaryYear += 1;
       }
     }
-    const nextSalaryDate = new Date(nextSalaryYear, nextSalaryMonth, payDay);
-    const nextSalaryDateStr = nextSalaryDate.toISOString().slice(0, 10);
+    const maxDayInTargetMonth = new Date(Date.UTC(nextSalaryYear, nextSalaryMonth + 1, 0)).getUTCDate();
+    const clampedPayDay = Math.min(payDay, maxDayInTargetMonth);
+    const nextSalaryDateStr = `${nextSalaryYear}-${String(nextSalaryMonth + 1).padStart(2, '0')}-${String(clampedPayDay).padStart(2, '0')}`;
 
-    // 4. What payments are coming up?
-    const rawObligations = ObligationRepository.listDueBeforeDate(userId, nextSalaryDateStr);
-    const upcomingObligations: ObligationItem[] = rawObligations.map((o) => {
-      const dueDate = new Date(o.next_due_date);
-      const diffDays = Math.max(0, Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+    // 4. What payments are coming up? (Prevent CC bill + CC balance double-counting)
+    const rawObligations = ObligationRepository.listDueBeforeDate(userId, nextSalaryDateStr, todayStr);
+    const nonCcObligations: typeof rawObligations = [];
+    let ccBillObligationPaise = 0;
+
+    for (const o of rawObligations) {
+      const isCcBill = Boolean(o.is_credit_card_bill) || /\b(credit\s*card|cc\s*bill)\b/i.test(o.title);
+      if (isCcBill && unpaidCreditCardDebtPaise > 0) {
+        ccBillObligationPaise += o.amount_paise;
+      } else {
+        nonCcObligations.push(o);
+      }
+    }
+
+    const effectiveCcDebtPaise = Math.max(unpaidCreditCardDebtPaise, ccBillObligationPaise);
+    const todayUtcMs = Date.parse(`${todayStr}T00:00:00Z`);
+
+    const upcomingObligations: Array<ObligationItem & { status: 'UPCOMING' | 'OVERDUE' }> = nonCcObligations.map((o) => {
+      const dueUtcMs = Date.parse(`${o.next_due_date}T00:00:00Z`);
+      const diffDays = Math.ceil((dueUtcMs - todayUtcMs) / (1000 * 60 * 60 * 24));
       return {
         id: o.id,
         title: o.title,
         amountPaise: o.amount_paise,
         dueDate: o.next_due_date,
-        daysRemaining: diffDays,
+        daysRemaining: Math.max(0, diffDays),
         categoryName: o.category_name,
+        status: diffDays < 0 ? 'OVERDUE' : 'UPCOMING',
       };
     });
 
@@ -83,9 +105,14 @@ export class DashboardService {
     const safeToSpend = SafeToSpendCalculator.calculate({
       isSetupComplete,
       grossLiquidAssetsPaise,
-      unpaidCreditCardDebtPaise,
+      unpaidCreditCardDebtPaise: effectiveCcDebtPaise,
       plannedInvestmentsPaise,
       emergencyReserveBufferPaise: emergencyBufferPaise,
+      existingEmergencyReservePaise,
+      monthlyEmergencyContributionPaise,
+      essentialLivingExpensesPaise,
+      incomeType: salaryProfile?.income_type || 'SALARIED',
+      discretionarySpentMtdPaise: expensePaise,
       upcomingObligations,
       nextSalaryDate: nextSalaryDateStr,
       currentDate: todayStr,

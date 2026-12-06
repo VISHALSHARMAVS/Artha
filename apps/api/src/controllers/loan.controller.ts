@@ -43,6 +43,42 @@ export class LoanController {
     }
   }
 
+  static update(req: Request, res: Response, next: NextFunction): void {
+    try {
+      const loan = LoanService.updateLoan(req.params.id, req.body, req.userId);
+      res.json({ success: true, data: loan });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static listPayments(req: Request, res: Response, next: NextFunction): void {
+    try {
+      const payments = LoanService.getLoanPayments(req.params.id, req.userId);
+      res.json({ success: true, data: payments });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static recordPayment(req: Request, res: Response, next: NextFunction): void {
+    try {
+      const result = LoanService.recordPayment(req.params.id, req.userId, req.body);
+      res.status(201).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static reconcile(req: Request, res: Response, next: NextFunction): void {
+    try {
+      const loan = LoanService.reconcileLoan(req.params.id, req.userId, req.body);
+      res.json({ success: true, data: loan });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static freedomSummary(req: Request, res: Response, next: NextFunction): void {
     try {
       const summary = LoanService.getDebtFreedomSummary(req.userId);

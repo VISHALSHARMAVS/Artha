@@ -1,9 +1,29 @@
+import { DateIST } from './date-ist.js';
+
 export interface AmortizationScheduleRow {
   month: number;
   paymentPaise: number;
   principalPaise: number;
   interestPaise: number;
   remainingPrincipalPaise: number;
+}
+
+export interface HistoricalLoanInput {
+  originalPrincipalPaise: number;
+  annualInterestRatePercent: number;
+  tenureMonths: number;
+  firstEmiDate: string; // YYYY-MM-DD
+  asOfDate?: string; // YYYY-MM-DD
+  actualEmiPaise?: number;
+}
+
+export interface HistoricalLoanState {
+  emiPaise: number;
+  elapsedMonths: number;
+  remainingMonths: number;
+  estimatedOutstandingPaise: number;
+  estimatedPrincipalPaidPaise: number;
+  estimatedInterestPaidPaise: number;
 }
 
 export interface LoanCalculationInput {
@@ -165,6 +185,60 @@ export class LoanCalculator {
       acceleratedTotalInterestPaise: acceleratedInterest,
       interestSavedPaise,
       newEmiPaise: totalMonthlyPayment,
+    };
+  }
+
+  /**
+   * Deterministically computes elapsed EMIs and estimated outstanding principal
+   * from `firstEmiDate` up to `asOfDate` (respecting month-end dates and 0% interest).
+   */
+  static calculateHistoricalState(input: HistoricalLoanInput): HistoricalLoanState {
+    const emiPaise =
+      input.actualEmiPaise && input.actualEmiPaise > 0
+        ? input.actualEmiPaise
+        : this.calculateEMI({
+            principalPaise: input.originalPrincipalPaise,
+            annualInterestRatePercent: input.annualInterestRatePercent,
+            tenureMonths: input.tenureMonths,
+          });
+
+    const asOf = input.asOfDate || DateIST.toDateString();
+    const elapsedMonths = DateIST.countElapsedMonthlyOccurrences(
+      input.firstEmiDate,
+      asOf,
+      input.tenureMonths
+    );
+
+    const monthlyRate = input.annualInterestRatePercent / (12 * 100);
+    let balance = Math.max(0, input.originalPrincipalPaise);
+    let principalPaid = 0;
+    let interestPaid = 0;
+
+    for (let m = 1; m <= elapsedMonths; m++) {
+      if (balance <= 0) break;
+      const interest = input.annualInterestRatePercent <= 0 ? 0 : Math.round(balance * monthlyRate);
+      let principal = emiPaise - interest;
+      if (m === input.tenureMonths || principal > balance) {
+        principal = balance;
+      }
+      if (principal < 0) {
+        // Negative amortization guard when actualEmi < monthly interest
+        principal = 0;
+      }
+      balance = Math.max(0, balance - principal);
+      principalPaid += principal;
+      interestPaid += interest;
+    }
+
+    const remainingMonths = balance === 0 ? 0 : Math.max(0, input.tenureMonths - elapsedMonths);
+
+    return {
+      emiPaise,
+      elapsedMonths,
+      remainingMonths,
+      estimatedOutstandingPaise: balance,
+      estimatedPrincipalPaidPaise: principalPaid,
+      estimatedInterestPaidPaise: interestPaid,
     };
   }
 }

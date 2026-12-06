@@ -155,13 +155,44 @@ export const CreateLoanSchema = z.object({
   lender_name: z.string().min(2, 'Lender name is required').max(50),
   original_principal_paise: z.number().int().positive('Principal must be positive'),
   current_outstanding_paise: z.number().int().nonnegative('Outstanding cannot be negative').optional(),
-  annual_interest_rate: z.number().positive('Interest rate must be positive').max(100),
+  annual_interest_rate: z.number().min(0, 'Interest rate cannot be negative').max(100),
   tenure_months: z.number().int().positive('Tenure must be positive months'),
-  remaining_months: z.number().int().positive().optional(),
+  remaining_months: z.number().int().nonnegative().optional(),
+  emi_amount_paise: z.number().int().positive().optional(),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  first_emi_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   account_id: z.string().optional(),
 });
 export type CreateLoanDTO = z.infer<typeof CreateLoanSchema>;
+
+export const UpdateLoanSchema = z.object({
+  loan_name: z.string().min(2).max(50).optional(),
+  lender_name: z.string().min(2).max(50).optional(),
+  annual_interest_rate: z.number().min(0).max(100).optional(),
+  current_outstanding_paise: z.number().int().nonnegative().optional(),
+  remaining_months: z.number().int().nonnegative().optional(),
+  emi_amount_paise: z.number().int().positive().optional(),
+  first_emi_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  account_id: z.string().nullable().optional(),
+});
+export type UpdateLoanDTO = z.infer<typeof UpdateLoanSchema>;
+
+export const RecordLoanPaymentSchema = z.object({
+  amount_paise: z.number().int().positive('Payment amount must be positive'),
+  payment_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  payment_type: z.enum(['EMI', 'PREPAYMENT', 'MISSED']).default('EMI'),
+  account_id: z.string().optional(),
+  notes: z.string().max(300).optional(),
+});
+export type RecordLoanPaymentDTO = z.infer<typeof RecordLoanPaymentSchema>;
+
+export const ReconcileLoanSchema = z.object({
+  reconciled_balance_paise: z.number().int().nonnegative('Reconciled balance cannot be negative'),
+  reconciled_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  remaining_months: z.number().int().nonnegative().optional(),
+  notes: z.string().max(300).optional(),
+});
+export type ReconcileLoanDTO = z.infer<typeof ReconcileLoanSchema>;
 
 // Recurring Obligation schema
 export const CreateObligationSchema = z.object({
@@ -188,10 +219,14 @@ export const OnboardingPayloadSchema = z.object({
   }),
   salary_profile: z.object({
     employer_name: z.string().min(2, 'Employer is required'),
-    net_monthly_salary_paise: z.number().int().positive('Salary must be positive'),
+    net_monthly_salary_paise: z.number().int().nonnegative('Salary cannot be negative'),
     pay_day_of_month: z.number().int().min(1).max(31),
-    emergency_fund_target_paise: z.number().int().nonnegative().default(10000000), // Default ₹1,00,000
-    monthly_savings_target_paise: z.number().int().nonnegative().default(2000000), // Default ₹20,000
+    income_type: z.enum(['SALARIED', 'IRREGULAR']).optional().default('SALARIED'),
+    essential_living_expenses_paise: z.number().int().nonnegative().optional().default(0),
+    emergency_fund_target_paise: z.number().int().nonnegative().default(0),
+    existing_emergency_reserve_paise: z.number().int().nonnegative().optional().default(0),
+    monthly_emergency_contribution_paise: z.number().int().nonnegative().optional().default(0),
+    monthly_savings_target_paise: z.number().int().nonnegative().default(0),
   }),
   obligations: z.array(
     z.object({

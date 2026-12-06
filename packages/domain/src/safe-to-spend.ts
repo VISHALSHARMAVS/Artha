@@ -68,6 +68,32 @@ export interface SafeToSpendInput {
    * Optional user net monthly salary in paise (to compute hourly wage / life energy & burn rate).
    */
   monthlySalaryPaise?: number;
+
+  /**
+   * Income regularity model ('SALARIED' or 'IRREGULAR' for gig/freelance).
+   */
+  incomeType?: 'SALARIED' | 'IRREGULAR';
+
+  /**
+   * Monthly essential living expenses (groceries, commute, utilities not in fixed bills).
+   */
+  essentialLivingExpensesPaise?: number;
+
+  /**
+   * Existing cash already set aside as emergency reserve inside liquid accounts.
+   * When provided, this (not the multi-month emergency target) is protected from current cash.
+   */
+  existingEmergencyReservePaise?: number;
+
+  /**
+   * Monthly voluntary contribution toward emergency fund.
+   */
+  monthlyEmergencyContributionPaise?: number;
+
+  /**
+   * Discretionary / guilt-free spending already recorded MTD.
+   */
+  discretionarySpentMtdPaise?: number;
 }
 
 export interface SafeToSpendBreakdown {
@@ -150,6 +176,26 @@ export interface SafeToSpendOutput {
    * Detailed formula breakdown explaining every component.
    */
   breakdown: SafeToSpendBreakdown;
+
+  /**
+   * Monthly guilt-free budget allocation after essential living, mandatory bills, and protected goals.
+   */
+  monthlyGuiltFreeAllocationPaise?: number;
+
+  /**
+   * Essential living expenses protected in monthly allocation.
+   */
+  essentialLivingExpensesPaise?: number;
+
+  /**
+   * Voluntary goals (investments + emergency contribution) protected after essentials & bills.
+   */
+  protectedGoalsPaise?: number;
+
+  /**
+   * Advisory recommendation when voluntary goals exceed disposable surplus.
+   */
+  goalRecommendation?: string;
 }
 
 export class SafeToSpendCalculator {
@@ -203,13 +249,21 @@ export class SafeToSpendCalculator {
       ? Math.max(0, input.grossLiquidAssetsPaise)
       : Math.max(0, input.liquidBalancePaise ?? 0);
 
+    // Determine protected cash reserve:
+    // If existingEmergencyReservePaise is explicitly provided, protect that cash (not the multi-month target!).
+    // Otherwise fall back to protectedReservesPaise / emergencyReserveBufferPaise for backward compatibility.
     const protectedReserves = Math.max(
       0,
-      input.protectedReservesPaise ?? input.emergencyReserveBufferPaise ?? 0
+      input.existingEmergencyReservePaise !== undefined
+        ? input.existingEmergencyReservePaise
+        : (input.protectedReservesPaise ?? input.emergencyReserveBufferPaise ?? 0)
     );
     const plannedInvestments = Math.max(0, input.plannedInvestmentsPaise ?? 0);
     const unpaidCreditCard = Math.max(0, input.unpaidCreditCardDebtPaise ?? 0);
     const minCashBuffer = Math.max(0, input.minimumCashBufferPaise ?? 0);
+    const essentialLiving = Math.max(0, input.essentialLivingExpensesPaise ?? 0);
+    const monthlyEmergencyContrib = Math.max(0, input.monthlyEmergencyContributionPaise ?? 0);
+    const discretionarySpentMtd = Math.max(0, input.discretionarySpentMtdPaise ?? 0);
 
     // Sum upcoming obligations
     const totalObligationsPaise = (input.upcomingObligations || []).reduce(
@@ -225,11 +279,38 @@ export class SafeToSpendCalculator {
     salaryDate.setHours(0, 0, 0, 0);
 
     const diffMs = salaryDate.getTime() - today.getTime();
-    const daysUntilSalary = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    const daysUntilSalary = input.incomeType === 'IRREGULAR'
+      ? 30
+      : Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+
+    // Monthly Allocation Model (separates monthly budget allocation from cash liquidity):
+    const monthlySalaryPaise = Math.max(0, input.monthlySalaryPaise || 0);
+    const mandatoryMonthlyTotal = essentialLiving + totalObligationsPaise;
+    const requestedVoluntaryGoals = plannedInvestments + monthlyEmergencyContrib;
+    const disposableAfterMandatory = monthlySalaryPaise - mandatoryMonthlyTotal;
+
+    let protectedGoalsPaise = requestedVoluntaryGoals;
+    let goalRecommendation: string | undefined;
+
+    if (monthlySalaryPaise > 0 && requestedVoluntaryGoals > Math.max(0, disposableAfterMandatory)) {
+      protectedGoalsPaise = Math.max(0, disposableAfterMandatory);
+      goalRecommendation = `Essential expenses & obligations leave ${Money.fromPaise(Math.max(0, disposableAfterMandatory)).format({ includeDecimals: false })} for goals this month. Consider pausing or reducing voluntary SIP/reserve contributions by ${Money.fromPaise(requestedVoluntaryGoals - protectedGoalsPaise).format({ includeDecimals: false })}.`;
+    } else if (monthlySalaryPaise === 0 && input.incomeType === 'IRREGULAR' && requestedVoluntaryGoals > 0) {
+      goalRecommendation = 'Irregular income detected: fund essential living expenses and obligations from liquid reserves before allocating voluntary investments.';
+    }
+
+    const monthlyGuiltFreeAllocationPaise = monthlySalaryPaise > 0
+      ? Math.max(0, disposableAfterMandatory - protectedGoalsPaise)
+      : 0;
 
     // Available Spending Pool =
-    // Liquid Assets − Protected Reserves − Upcoming Obligations − Planned Investments − Unpaid CC − Minimum Buffer
-    const totalDeductions = protectedReserves + totalObligationsPaise + plannedInvestments + unpaidCreditCard + minCashBuffer;
+    // Liquid Assets − Protected Cash Reserves − Upcoming Obligations − Planned Investments (legacy mode) − Unpaid CC − Minimum Buffer
+    // In essential-aware mode (essentialLivingExpensesPaise !== undefined), voluntary monthly investments are deducted
+    // from monthly salary allocation rather than draining current cash liquidity.
+    const cashDeductionForInvestments =
+      input.essentialLivingExpensesPaise !== undefined ? 0 : plannedInvestments;
+
+    const totalDeductions = protectedReserves + totalObligationsPaise + cashDeductionForInvestments + unpaidCreditCard + minCashBuffer;
     const rawPoolPaise = grossLiquid - totalDeductions;
     const availableSpendingPoolPaise = Math.max(0, rawPoolPaise);
 
@@ -240,10 +321,11 @@ export class SafeToSpendCalculator {
     let status: 'HEALTHY' | 'MODERATE' | 'TIGHT' | 'DEFICIT' | 'SETUP_REQUIRED' = 'HEALTHY';
     let advisoryMessage = `You can safely spend ${Money.fromPaise(dailySafePaise).format({ includeDecimals: false })} per day for the next ${daysUntilSalary} days.`;
 
-    if (rawPoolPaise < 0) {
+    if (rawPoolPaise < 0 || (monthlySalaryPaise > 0 && disposableAfterMandatory < 0)) {
       status = 'DEFICIT';
-      const deficit = Money.fromPaise(Math.abs(rawPoolPaise)).format();
-      advisoryMessage = `Projected deficit of ${deficit} before next payday. Upcoming mandatory commitments exceed liquid assets.`;
+      const deficitAmt = rawPoolPaise < 0 ? Math.abs(rawPoolPaise) : Math.abs(disposableAfterMandatory);
+      const deficit = Money.fromPaise(deficitAmt).format();
+      advisoryMessage = `Projected deficit of ${deficit} before next payday. Mandatory commitments exceed available capacity.`;
     } else if (dailySafePaise < 50000) { // Less than ₹500/day
       status = 'TIGHT';
       advisoryMessage = `Budget is tight (${Money.fromPaise(dailySafePaise).format({ includeDecimals: false })}/day). Essential spending only.`;
@@ -252,17 +334,23 @@ export class SafeToSpendCalculator {
       advisoryMessage = `Moderate cushion of ${Money.fromPaise(dailySafePaise).format({ includeDecimals: false })}/day until next salary on ${input.nextSalaryDate}.`;
     }
 
-    // 1. Guilt-Free Capital (Ramit Sethi - I Will Teach You to Be Rich)
-    const guiltFreePaise = availableSpendingPoolPaise;
+    // 1. Guilt-Free Capital:
+    // If essentialLivingExpensesPaise is configured with monthlySalaryPaise, cap remaining guilt-free balance by BOTH
+    // remaining monthly guilt-free allocation and actual unencumbered liquid cash (never fabricate spending money!).
+    const remainingMonthlyGuiltFree = Math.max(0, monthlyGuiltFreeAllocationPaise - discretionarySpentMtd);
+    const guiltFreePaise = status === 'DEFICIT'
+      ? 0
+      : (input.essentialLivingExpensesPaise !== undefined && monthlySalaryPaise > 0
+          ? Math.min(availableSpendingPoolPaise, remainingMonthlyGuiltFree)
+          : availableSpendingPoolPaise);
 
     // 2. Life Energy Wage (Vicki Robin - Your Money or Your Life, assuming 160 hrs/mo)
-    const monthlySalaryPaise = input.monthlySalaryPaise || 0;
     const hourlyWagePaise = monthlySalaryPaise > 0 ? Math.floor(monthlySalaryPaise / 160) : 0;
 
     // 3. Freedom Runway (Morgan Housel - The Psychology of Money)
     const monthlyBurnPaise = Math.max(
-      totalObligationsPaise,
-      monthlySalaryPaise > 0 ? Math.floor(monthlySalaryPaise * 0.6) : 2500000 // default fallback ₹25,000/mo
+      essentialLiving + totalObligationsPaise,
+      monthlySalaryPaise > 0 ? Math.floor(monthlySalaryPaise * 0.6) : 2500000
     );
     const freedomRunwayMonths = monthlyBurnPaise > 0 && grossLiquid > 0
       ? Number((grossLiquid / monthlyBurnPaise).toFixed(1))
@@ -283,7 +371,7 @@ export class SafeToSpendCalculator {
       isSetupComplete: true,
       availableSpendingPoolPaise,
       safeAmountPaise: availableSpendingPoolPaise,
-      dailySafePaise,
+      dailySafePaise: status === 'DEFICIT' ? 0 : dailySafePaise,
       upcomingObligationsTotalPaise: totalObligationsPaise,
       emergencyReserveBufferPaise: protectedReserves,
       daysUntilSalary,
@@ -294,6 +382,10 @@ export class SafeToSpendCalculator {
       freedomRunwayDays,
       hourlyWagePaise,
       breakdown,
+      monthlyGuiltFreeAllocationPaise,
+      essentialLivingExpensesPaise: essentialLiving,
+      protectedGoalsPaise,
+      goalRecommendation,
     };
   }
 

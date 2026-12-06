@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS recurring_obligations (
     due_day_of_month INTEGER NOT NULL CHECK(due_day_of_month BETWEEN 1 AND 31),
     is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
     auto_deduct INTEGER NOT NULL DEFAULT 0 CHECK(auto_deduct IN (0, 1)),
+    is_credit_card_bill INTEGER NOT NULL DEFAULT 0 CHECK(is_credit_card_bill IN (0, 1)),
     next_due_date TEXT NOT NULL,
     last_processed_date TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -113,9 +114,13 @@ CREATE TABLE IF NOT EXISTS salary_profiles (
     id TEXT PRIMARY KEY,
     user_id TEXT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     employer_name TEXT NOT NULL,
-    net_monthly_salary_paise INTEGER NOT NULL CHECK(net_monthly_salary_paise > 0),
+    net_monthly_salary_paise INTEGER NOT NULL CHECK(net_monthly_salary_paise >= 0),
     pay_day_of_month INTEGER NOT NULL CHECK(pay_day_of_month BETWEEN 1 AND 31),
+    income_type TEXT NOT NULL DEFAULT 'SALARIED',
+    essential_living_expenses_paise INTEGER DEFAULT 0,
     emergency_fund_target_paise INTEGER DEFAULT 0,
+    existing_emergency_reserve_paise INTEGER DEFAULT 0,
+    monthly_emergency_contribution_paise INTEGER DEFAULT 0,
     monthly_savings_target_paise INTEGER DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -134,9 +139,30 @@ CREATE TABLE IF NOT EXISTS loans (
     remaining_months INTEGER NOT NULL CHECK(remaining_months >= 0),
     emi_amount_paise INTEGER NOT NULL CHECK(emi_amount_paise > 0),
     start_date TEXT NOT NULL,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    first_emi_date TEXT,
+    reconciled_at TEXT,
+    reconciled_balance_paise INTEGER,
+    balance_source TEXT DEFAULT 'ESTIMATED',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_loans_user ON loans(user_id);
+
+CREATE TABLE IF NOT EXISTS loan_payments (
+    id TEXT PRIMARY KEY,
+    loan_id TEXT NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    payment_date TEXT NOT NULL,
+    amount_paise INTEGER NOT NULL CHECK(amount_paise >= 0),
+    principal_paise INTEGER NOT NULL DEFAULT 0,
+    interest_paise INTEGER NOT NULL DEFAULT 0,
+    payment_type TEXT NOT NULL CHECK(payment_type IN ('EMI', 'PREPAYMENT', 'MISSED', 'RECONCILIATION')),
+    source TEXT NOT NULL DEFAULT 'VERIFIED' CHECK(source IN ('VERIFIED', 'ESTIMATED')),
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_loan_payments_loan ON loan_payments(loan_id, payment_date DESC);
 
 CREATE TABLE IF NOT EXISTS investments (
     id TEXT PRIMARY KEY,

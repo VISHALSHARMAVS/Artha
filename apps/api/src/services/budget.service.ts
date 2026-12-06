@@ -1,16 +1,20 @@
 import crypto from 'node:crypto';
 import { BudgetRepository, BudgetRecord } from '../repositories/budget.repository.js';
-import { BudgetEngine } from '@artha/domain';
+import { BudgetEngine, DateIST } from '@artha/domain';
 import type { CreateBudgetDTO } from '@artha/domain';
 
 export class BudgetService {
   static getBudgetsForMonth(userId: string, monthYear: string) {
     const records = BudgetRepository.listForMonth(userId, monthYear);
-    const now = new Date();
-    const dayOfMonth = now.getDate();
-    // Get total days in month
-    const [year, month] = monthYear.split('-').map(Number);
-    const daysInMonth = new Date(year, month, 0).getDate();
+    const currentMonthYear = DateIST.toMonthYear();
+    const daysInMonth = DateIST.getDaysInMonth(monthYear);
+
+    let dayOfMonth = DateIST.getDayOfMonth();
+    if (monthYear < currentMonthYear) {
+      dayOfMonth = daysInMonth;
+    } else if (monthYear > currentMonthYear) {
+      dayOfMonth = daysInMonth; // avoid multiplying future spend by 30x
+    }
 
     return records.map((record) => {
       const evaluation = BudgetEngine.evaluate({

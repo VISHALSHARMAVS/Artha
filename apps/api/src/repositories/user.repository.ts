@@ -33,7 +33,11 @@ export interface SalaryProfileRecord {
   employer_name: string;
   net_monthly_salary_paise: number;
   pay_day_of_month: number;
+  income_type?: 'SALARIED' | 'IRREGULAR';
+  essential_living_expenses_paise?: number;
   emergency_fund_target_paise: number;
+  existing_emergency_reserve_paise?: number;
+  monthly_emergency_contribution_paise?: number;
   monthly_savings_target_paise: number;
   created_at: string;
   updated_at: string;
@@ -188,18 +192,31 @@ export class UserRepository {
     employer_name: string;
     net_monthly_salary_paise: number;
     pay_day_of_month: number;
+    income_type?: 'SALARIED' | 'IRREGULAR';
+    essential_living_expenses_paise?: number;
     emergency_fund_target_paise?: number;
+    existing_emergency_reserve_paise?: number;
+    monthly_emergency_contribution_paise?: number;
     monthly_savings_target_paise?: number;
   }): SalaryProfileRecord {
     const db = getDb();
     db.prepare(`
-      INSERT INTO salary_profiles (id, user_id, employer_name, net_monthly_salary_paise, pay_day_of_month, emergency_fund_target_paise, monthly_savings_target_paise, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      INSERT INTO salary_profiles (
+        id, user_id, employer_name, net_monthly_salary_paise, pay_day_of_month,
+        income_type, essential_living_expenses_paise, emergency_fund_target_paise,
+        existing_emergency_reserve_paise, monthly_emergency_contribution_paise,
+        monthly_savings_target_paise, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(user_id) DO UPDATE SET
         employer_name = excluded.employer_name,
         net_monthly_salary_paise = excluded.net_monthly_salary_paise,
         pay_day_of_month = excluded.pay_day_of_month,
+        income_type = excluded.income_type,
+        essential_living_expenses_paise = excluded.essential_living_expenses_paise,
         emergency_fund_target_paise = excluded.emergency_fund_target_paise,
+        existing_emergency_reserve_paise = excluded.existing_emergency_reserve_paise,
+        monthly_emergency_contribution_paise = excluded.monthly_emergency_contribution_paise,
         monthly_savings_target_paise = excluded.monthly_savings_target_paise,
         updated_at = CURRENT_TIMESTAMP
     `).run(
@@ -208,8 +225,12 @@ export class UserRepository {
       profile.employer_name,
       profile.net_monthly_salary_paise,
       profile.pay_day_of_month,
-      profile.emergency_fund_target_paise || 0,
-      profile.monthly_savings_target_paise || 0
+      profile.income_type || 'SALARIED',
+      profile.essential_living_expenses_paise ?? 0,
+      profile.emergency_fund_target_paise ?? 0,
+      profile.existing_emergency_reserve_paise ?? 0,
+      profile.monthly_emergency_contribution_paise ?? 0,
+      profile.monthly_savings_target_paise ?? 0
     );
 
     return this.getSalaryProfile(profile.user_id)!;

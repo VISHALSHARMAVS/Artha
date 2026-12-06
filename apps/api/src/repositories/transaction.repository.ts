@@ -1,6 +1,6 @@
 import { getDb, transaction } from '../database/db.js';
 import { AccountRepository } from './account.repository.js';
-import type { TransactionType, SplitReceivable } from '@artha/domain';
+import { DateIST, type TransactionType, type SplitReceivable } from '@artha/domain';
 import crypto from 'node:crypto';
 
 export interface TransactionRecord {
@@ -384,7 +384,7 @@ export class TransactionRepository {
   static getMonthTotals(userId: string, monthYear: string): { incomePaise: number; expensePaise: number } {
     const db = getDb();
     const start = `${monthYear}-01`;
-    const end = `${monthYear}-31`;
+    const end = DateIST.getLastDayOfMonth(monthYear);
 
     const incomeRow = db.prepare(`
       SELECT COALESCE(SUM(amount_paise), 0) as total
@@ -417,7 +417,7 @@ export class TransactionRepository {
   }> {
     const db = getDb();
     const start = `${monthYear}-01`;
-    const end = `${monthYear}-31`;
+    const end = DateIST.getLastDayOfMonth(monthYear);
 
     const rows = db.prepare(`
       SELECT 

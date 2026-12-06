@@ -69,6 +69,15 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           if (typeof data.salary_profile.emergency_fund_target_paise === 'number') {
             setEmergencyBufferPaise(data.salary_profile.emergency_fund_target_paise);
           }
+          if (typeof data.salary_profile.existing_emergency_reserve_paise === 'number') {
+            setExistingEmergencyPaise(data.salary_profile.existing_emergency_reserve_paise);
+          }
+          if (typeof data.salary_profile.essential_living_expenses_paise === 'number') {
+            setEssentialLivingPaise(data.salary_profile.essential_living_expenses_paise);
+          }
+          if (typeof data.salary_profile.monthly_savings_target_paise === 'number') {
+            setMonthlySavingsPaise(data.salary_profile.monthly_savings_target_paise);
+          }
         }
         if (Array.isArray(data.obligations) && data.obligations.length > 0) {
           setObligations(
@@ -89,7 +98,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const [employerName, setEmployerName] = useState<string>('');
   const [salaryPaise, setSalaryPaise] = useState<number>(0);
   const [payDay, setPayDay] = useState<number>(1);
+  const [essentialLivingPaise, setEssentialLivingPaise] = useState<number>(0);
+  const [existingEmergencyPaise, setExistingEmergencyPaise] = useState<number>(0);
   const [emergencyBufferPaise, setEmergencyBufferPaise] = useState<number>(0);
+  const [monthlySavingsPaise, setMonthlySavingsPaise] = useState<number>(0);
 
   // Step 3: Monthly Obligations
   const [obligations, setObligations] = useState<Array<{ title: string; amountPaise: number; dueDay: number }>>([]);
@@ -153,7 +165,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           employer_name: employerName.trim() || 'Primary Source',
           net_monthly_salary_paise: salaryPaise,
           pay_day_of_month: payDay,
+          essential_living_expenses_paise: essentialLivingPaise,
+          existing_emergency_reserve_paise: existingEmergencyPaise,
           emergency_fund_target_paise: emergencyBufferPaise,
+          monthly_savings_target_paise: monthlySavingsPaise,
         },
         obligations: validObligations.map((o) => ({
           title: o.title.trim(),
@@ -409,15 +424,50 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               </div>
             </div>
 
-            <div>
-              <AmountInput
-                label="Emergency Reserve Buffer (Untouchable Target)"
-                valuePaise={emergencyBufferPaise}
-                onChangePaise={setEmergencyBufferPaise}
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Artha protects this buffer from being spent when calculating your daily Safe-to-Spend velocity.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <AmountInput
+                  label="Essential Living Expenses (Monthly)"
+                  valuePaise={essentialLivingPaise}
+                  onChangePaise={setEssentialLivingPaise}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Groceries, commute & daily essentials protected before guilt-free spending.
+                </p>
+              </div>
+              <div>
+                <AmountInput
+                  label="Monthly Savings / SIP Goal"
+                  valuePaise={monthlySavingsPaise}
+                  onChangePaise={setMonthlySavingsPaise}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Voluntary monthly wealth allocation (set ₹0 if none).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <AmountInput
+                  label="Existing Emergency Cash Reserve"
+                  valuePaise={existingEmergencyPaise}
+                  onChangePaise={setExistingEmergencyPaise}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Cash currently held in your account that must stay untouched.
+                </p>
+              </div>
+              <div>
+                <AmountInput
+                  label="Emergency Fund Target (Multi-Month)"
+                  valuePaise={emergencyBufferPaise}
+                  onChangePaise={setEmergencyBufferPaise}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Long-term safety goal (does not drain current spending cash).
+                </p>
+              </div>
             </div>
           </div>
         )}

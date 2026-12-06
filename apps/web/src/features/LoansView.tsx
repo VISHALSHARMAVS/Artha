@@ -77,9 +77,12 @@ export const LoansView: React.FC<LoansViewProps> = ({ accounts }) => {
   const [loanName, setLoanName] = useState<string>('');
   const [lenderName, setLenderName] = useState<string>('');
   const [principalPaise, setPrincipalPaise] = useState<number>(250000000);
+  const [outstandingPaise, setOutstandingPaise] = useState<number>(0);
   const [rate, setRate] = useState<number>(8.4);
   const [tenureMonths, setTenureMonths] = useState<number>(120);
+  const [remainingMonthsInput, setRemainingMonthsInput] = useState<string>('');
   const [startDate, setStartDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [firstEmiDate, setFirstEmiDate] = useState<string>('');
   const [accountId, setAccountId] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
 
@@ -136,9 +139,12 @@ export const LoansView: React.FC<LoansViewProps> = ({ accounts }) => {
         loan_name: loanName.trim(),
         lender_name: lenderName.trim(),
         original_principal_paise: principalPaise,
+        current_outstanding_paise: outstandingPaise > 0 ? outstandingPaise : undefined,
         annual_interest_rate: rate,
         tenure_months: tenureMonths,
+        remaining_months: remainingMonthsInput ? parseInt(remainingMonthsInput, 10) : undefined,
         start_date: startDate,
+        first_emi_date: firstEmiDate || undefined,
         account_id: accountId || undefined,
       });
 
@@ -602,6 +608,54 @@ export const LoansView: React.FC<LoansViewProps> = ({ accounts }) => {
                 onChange={(e) => setTenureMonths(parseInt(e.target.value, 10) || 12)}
                 className="w-full h-10 px-3 bg-white dark:bg-[#1F1F1F] border border-slate-300 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-white tnum"
                 required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Loan Start Date
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full h-10 px-3 bg-white dark:bg-[#1F1F1F] border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                First EMI Date (Optional)
+              </label>
+              <input
+                type="date"
+                value={firstEmiDate}
+                onChange={(e) => setFirstEmiDate(e.target.value)}
+                className="w-full h-10 px-3 bg-white dark:bg-[#1F1F1F] border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <AmountInput
+                label="Current Outstanding (Optional)"
+                valuePaise={outstandingPaise}
+                onChangePaise={setOutstandingPaise}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Remaining Months (Optional)
+              </label>
+              <input
+                type="number"
+                placeholder="Auto-calculated"
+                value={remainingMonthsInput}
+                onChange={(e) => setRemainingMonthsInput(e.target.value)}
+                className="w-full h-10 px-3 bg-white dark:bg-[#1F1F1F] border border-slate-300 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-white tnum"
               />
             </div>
           </div>

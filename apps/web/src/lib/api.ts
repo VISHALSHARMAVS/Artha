@@ -422,11 +422,19 @@ export const api = {
     loan_name: string;
     lender_name: string;
     original_principal_paise: number;
+    current_outstanding_paise?: number;
     annual_interest_rate: number;
     tenure_months: number;
+    remaining_months?: number;
+    emi_amount_paise?: number;
     start_date: string;
+    first_emi_date?: string;
     account_id?: string;
   }) => request<Loan>('/loans', { method: 'POST', body: JSON.stringify(data) }),
+  reconcileLoan: (id: string, data: { reconciled_balance_paise: number; reconciled_at: string; remaining_months?: number; notes?: string }) =>
+    request<Loan>(`/loans/${id}/reconcile`, { method: 'POST', body: JSON.stringify(data) }),
+  recordLoanPayment: (id: string, data: { amount_paise: number; payment_date: string; payment_type?: 'EMI' | 'PREPAYMENT' | 'MISSED'; account_id?: string; notes?: string }) =>
+    request<{ loan: Loan; payment: any }>(`/loans/${id}/payments`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Reports
   getCashFlowHistory: (months = 6) =>

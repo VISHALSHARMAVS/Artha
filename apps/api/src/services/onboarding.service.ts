@@ -6,7 +6,7 @@ import { TransactionRepository } from '../repositories/transaction.repository.js
 import { CategoryRepository } from '../repositories/category.repository.js';
 import { Security } from '../lib/security.js';
 import { getDb, transaction } from '../database/db.js';
-import type { OnboardingPayloadDTO } from '@artha/domain';
+import { DateIST, type OnboardingPayloadDTO } from '@artha/domain';
 import type { AccountRecord } from '../repositories/account.repository.js';
 import type { TransactionRecord } from '../repositories/transaction.repository.js';
 
@@ -74,13 +74,17 @@ export class OnboardingService {
         employer_name: dto.salary_profile.employer_name,
         net_monthly_salary_paise: dto.salary_profile.net_monthly_salary_paise,
         pay_day_of_month: dto.salary_profile.pay_day_of_month,
-        emergency_fund_target_paise: dto.salary_profile.emergency_fund_target_paise,
-        monthly_savings_target_paise: dto.salary_profile.monthly_savings_target_paise,
+        income_type: dto.salary_profile.income_type ?? 'SALARIED',
+        essential_living_expenses_paise: dto.salary_profile.essential_living_expenses_paise ?? 0,
+        emergency_fund_target_paise: dto.salary_profile.emergency_fund_target_paise ?? 0,
+        existing_emergency_reserve_paise: dto.salary_profile.existing_emergency_reserve_paise ?? 0,
+        monthly_emergency_contribution_paise: dto.salary_profile.monthly_emergency_contribution_paise ?? 0,
+        monthly_savings_target_paise: dto.salary_profile.monthly_savings_target_paise ?? 0,
       });
 
       // 4. Record or update salary transaction (IDEMPOTENT — only 1 salary transaction per month)
       const salaryCategory = CategoryRepository.findByName('Salary & Income', userId);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = DateIST.toDateString();
       const currentMonthPrefix = today.slice(0, 7);
 
       // Find any salary transactions in the current month
@@ -137,10 +141,13 @@ export class OnboardingService {
 
       for (const obl of dto.obligations) {
         const oblId = `obl_${crypto.randomUUID().slice(0, 8)}`;
-        const now = new Date();
-        const nextDue = new Date(now.getFullYear(), now.getMonth(), obl.due_day_of_month);
-        if (nextDue < now) {
-          nextDue.setMonth(nextDue.getMonth() + 1);
+        const [yStr, mStr] = currentMonthPrefix.split('-');
+        const y = parseInt(yStr, 10);
+        const m = parseInt(mStr, 10);
+        const maxDay = DateIST.getDaysInMonth(currentMonthPrefix);
+        let dueDateStr = `${currentMonthPrefix}-${String(Math.min(obl.due_day_of_month, maxDay)).padStart(2, '0')}`;
+        if (dueDateStr < today) {
+          dueDateStr = DateIST.addMonthsClamped(dueDateStr, 1, obl.due_day_of_month);
         }
 
         ObligationRepository.create({
@@ -152,7 +159,7 @@ export class OnboardingService {
           amount_paise: obl.amount_paise,
           frequency: 'MONTHLY',
           due_day_of_month: obl.due_day_of_month,
-          next_due_date: nextDue.toISOString().slice(0, 10),
+          next_due_date: dueDateStr,
         });
       }
 
@@ -201,7 +208,11 @@ export class OnboardingService {
         employer_name: salaryProfile.employer_name,
         net_monthly_salary_paise: salaryProfile.net_monthly_salary_paise,
         pay_day_of_month: salaryProfile.pay_day_of_month,
+        income_type: salaryProfile.income_type || 'SALARIED',
+        essential_living_expenses_paise: salaryProfile.essential_living_expenses_paise ?? 0,
         emergency_fund_target_paise: salaryProfile.emergency_fund_target_paise,
+        existing_emergency_reserve_paise: salaryProfile.existing_emergency_reserve_paise ?? 0,
+        monthly_emergency_contribution_paise: salaryProfile.monthly_emergency_contribution_paise ?? 0,
         monthly_savings_target_paise: salaryProfile.monthly_savings_target_paise,
       } : null,
       obligations: obligations.map(o => ({
