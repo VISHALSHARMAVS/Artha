@@ -395,3 +395,24 @@ export const CfoAskSchema = z.object({
 });
 export type CfoAskDTO = z.infer<typeof CfoAskSchema>;
 
+// Phase 7: Tax & Scenario Simulator Schemas
+export const TaxCompareSchema = z.object({
+  fiscal_year: z.enum(['FY_2025_26', 'FY_2026_27']).optional().default('FY_2025_26'),
+  annual_gross_income_paise: z.number().int().nonnegative(),
+  is_salaried: z.boolean().optional().default(true),
+  deduction_80c_paise: z.number().int().nonnegative().optional().default(0),
+  deduction_80d_paise: z.number().int().nonnegative().optional().default(0),
+  nps_80ccd1b_paise: z.number().int().nonnegative().optional().default(0),
+  hra_exemption_paise: z.number().int().nonnegative().optional().default(0),
+  home_loan_interest_24b_paise: z.number().int().nonnegative().optional().default(0),
+});
+export type TaxCompareDTO = z.infer<typeof TaxCompareSchema>;
+
+export const ScenarioSimulateSchema = z.object({
+  delta_monthly_income_paise: z.number().int().optional().default(0),
+  delta_monthly_expense_paise: z.number().int().optional().default(0),
+  delta_monthly_emi_paise: z.number().int().optional().default(0),
+  delta_monthly_sip_paise: z.number().int().optional(),
+});
+export type ScenarioSimulateDTO = z.infer<typeof ScenarioSimulateSchema>;
+

@@ -19,12 +19,13 @@ import {
   Shield,
   Briefcase,
   BrainCircuit,
+  Calculator,
 } from 'lucide-react';
 import { AuthUser } from '../lib/api.js';
 import { ArthaBrandLockup } from './brand/ArthaLogo.js';
 import { LegalModal, LegalDocType } from './legal/LegalModal.js';
 
-export type NavigationTab = 'landing' | 'dashboard' | 'transactions' | 'splits' | 'whatsapp' | 'accounts' | 'budgets' | 'loans' | 'wealth' | 'cfo' | 'reports';
+export type NavigationTab = 'landing' | 'dashboard' | 'transactions' | 'splits' | 'whatsapp' | 'accounts' | 'budgets' | 'loans' | 'wealth' | 'cfo' | 'planning' | 'reports';
 
 interface SidebarProps {
   currentTab: NavigationTab;
@@ -64,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'loans', label: 'Loans and EMI', icon: <TrendingDown className="w-4 h-4" /> },
     { id: 'wealth', label: 'Wealth and goals', icon: <Briefcase className="w-4 h-4 text-indigo-500" /> },
     { id: 'cfo', label: 'Personal CFO', icon: <BrainCircuit className="w-4 h-4 text-purple-500" /> },
+    { id: 'planning', label: 'Tax & FIRE', icon: <Calculator className="w-4 h-4 text-emerald-500" /> },
     { id: 'reports', label: 'Net worth and analytics', icon: <LineChart className="w-4 h-4" /> },
   ];
 

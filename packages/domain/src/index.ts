@@ -6,4 +6,6 @@ export * from './budget.js';
 export * from './wealth.js';
 export * from './intelligence/index.js';
 export * from './cfo/personal-cfo-engine.js';
+export * from './planning/indian-tax.js';
+export * from './planning/fire-and-scenarios.js';
 export * from './schemas.js';

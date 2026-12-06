@@ -14,5 +14,5 @@
 | **Phase 4: Wealth Foundation (Profile, Assets, Net Worth, Goals)** | DONE | `phase4` | XIRR, holdings, anti-duplication net worth, snapshots, goals + `WealthView.tsx` (40/40 domain + Phase 4 API tests pass) |
 | **Phase 5: Financial Intelligence Engine (`@artha/domain`)** | DONE | `phase5` | Cash, Debt, Wealth, Risk, Goal, Behavioural, explainable Health Score + `/api/v1/intelligence/summary` |
 | **Phase 6: Personal CFO & Hybrid AI Adapter** | DONE | `phase6` | 8-tier hierarchy, Decision Q&A, `MockDeterministicAdapter` + `OpenAiCompatibleAdapter`, guardrails, `PersonalCfoView.tsx` |
-| **Phase 7: Tax, Insurance, FIRE, Scenarios & Education** | IN_PROGRESS | — | Versioned Indian tax rules, FIRE, non-mutating simulator, Planning UI |
-| **Phase 8: Comprehensive QA & 10 Final Reports** | PENDING | — | Load benchmarks, Playwright/browser tests, 10 required reports |
+| **Phase 7: Tax, Insurance, FIRE, Scenarios & Education** | DONE | `phase7` | FY 2025-26 Old vs New Tax Regime, FIRE simulator, non-mutating scenarios, education, `PlanningView.tsx` |
+| **Phase 8: Comprehensive QA & 10 Final Reports** | IN_PROGRESS | — | Load benchmarks, Playwright/browser tests, 10 required reports |

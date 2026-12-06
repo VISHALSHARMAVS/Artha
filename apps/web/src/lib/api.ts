@@ -574,4 +574,11 @@ export const api = {
   getIntelligenceSummary: () => request<any>('/intelligence/summary'),
   getCfoBriefing: () => request<any>('/cfo/briefing'),
   askCfo: (question: string) => request<any>('/cfo/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+
+  // Phase 7: Tax, FIRE, Scenarios & Education
+  getTaxComparison: () => request<any>('/planning/tax-compare'),
+  compareTaxCustom: (data: any) => request<any>('/planning/tax-compare', { method: 'POST', body: JSON.stringify(data) }),
+  getFireProjection: () => request<any>('/planning/fire'),
+  simulateScenario: (data: any) => request<any>('/planning/simulate', { method: 'POST', body: JSON.stringify(data) }),
+  getEducation: () => request<any[]>('/planning/education'),
 };

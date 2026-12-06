@@ -14,6 +14,7 @@ import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { WealthController } from '../controllers/wealth.controller.js';
 import { IntelligenceController } from '../controllers/intelligence.controller.js';
 import { CfoController } from '../controllers/cfo.controller.js';
+import { PlanningController } from '../controllers/planning.controller.js';
 import { validateBody } from '../middleware/validate.js';
 import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
@@ -51,6 +52,8 @@ import {
   CreateGoalSchema,
   UpdateGoalSchema,
   CfoAskSchema,
+  TaxCompareSchema,
+  ScenarioSimulateSchema,
 } from '@artha/domain';
 
 export const router = Router();
@@ -153,3 +156,10 @@ router.get('/intelligence/summary', IntelligenceController.getSummary);
 // Phase 6: Personal CFO & Hybrid AI Engine
 router.get('/cfo/briefing', CfoController.getBriefing);
 router.post('/cfo/ask', validateBody(CfoAskSchema), CfoController.ask);
+
+// Phase 7: Indian Tax, FIRE, Non-Mutating Scenarios & Education
+router.get('/planning/tax-compare', PlanningController.getTaxComparison);
+router.post('/planning/tax-compare', validateBody(TaxCompareSchema), PlanningController.compareTaxCustom);
+router.get('/planning/fire', PlanningController.getFireProjection);
+router.post('/planning/simulate', validateBody(ScenarioSimulateSchema), PlanningController.simulateScenario);
+router.get('/planning/education', PlanningController.getEducation);
