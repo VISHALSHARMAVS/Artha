@@ -12,6 +12,7 @@ import { StatementController } from '../controllers/statement.controller.js';
 import { OnboardingController } from '../controllers/onboarding.controller.js';
 import { WhatsAppController } from '../controllers/whatsapp.controller.js';
 import { validateBody } from '../middleware/validate.js';
+import { authRateLimiter, pdfRateLimiter, whatsappRateLimiter } from '../middleware/rate-limit.js';
 import {
   RegisterSchema,
   LoginSchema,
@@ -21,6 +22,13 @@ import {
   QuickAddTransactionSchema,
   CreateBudgetSchema,
   CreateLoanSchema,
+  LoanPreviewSchema,
+  SimulatePrepaymentSchema,
+  CategorySuggestSchema,
+  WhatsAppLinkSchema,
+  WhatsAppSimulateSchema,
+  ParseStatementSchema,
+  BatchImportStatementSchema,
   OnboardingPayloadSchema,
   SettleSplitSchema,
 } from '@artha/domain';
@@ -28,8 +36,8 @@ import {
 export const router = Router();
 
 // Authentication & Multi-User Management
-router.post('/auth/register', validateBody(RegisterSchema), AuthController.register);
-router.post('/auth/login', validateBody(LoginSchema), AuthController.login);
+router.post('/auth/register', authRateLimiter, validateBody(RegisterSchema), AuthController.register);
+router.post('/auth/login', authRateLimiter, validateBody(LoginSchema), AuthController.login);
 router.get('/auth/me', AuthController.me);
 
 // Dashboard overview
@@ -58,12 +66,12 @@ router.post('/splits/:id/settle', validateBody(SettleSplitSchema), SplitControll
 router.delete('/splits/:id', SplitController.delete);
 
 // Bank Statement PDF Import
-router.post('/statements/parse-pdf', StatementController.parsePdf);
-router.post('/statements/batch-import', StatementController.batchImport);
+router.post('/statements/parse-pdf', pdfRateLimiter, validateBody(ParseStatementSchema), StatementController.parsePdf);
+router.post('/statements/batch-import', pdfRateLimiter, validateBody(BatchImportStatementSchema), StatementController.batchImport);
 
 // Categories
 router.get('/categories', CategoryController.list);
-router.post('/categories/suggest', CategoryController.suggest);
+router.post('/categories/suggest', validateBody(CategorySuggestSchema), CategoryController.suggest);
 
 // Budgets
 router.get('/budgets', BudgetController.listForMonth);
@@ -72,9 +80,9 @@ router.post('/budgets', validateBody(CreateBudgetSchema), BudgetController.creat
 // Loans & Debt
 router.get('/loans', LoanController.list);
 router.get('/loans/freedom-summary', LoanController.freedomSummary);
-router.post('/loans/simulate-prepayment', LoanController.simulatePrepayment);
+router.post('/loans/simulate-prepayment', validateBody(SimulatePrepaymentSchema), LoanController.simulatePrepayment);
 router.get('/loans/:id/schedule', LoanController.getSchedule);
-router.post('/loans/preview', LoanController.preview);
+router.post('/loans/preview', validateBody(LoanPreviewSchema), LoanController.preview);
 router.post('/loans', validateBody(CreateLoanSchema), LoanController.create);
 
 // Reports
@@ -87,9 +95,9 @@ router.get('/onboarding/current', OnboardingController.getCurrent);
 router.post('/onboarding', validateBody(OnboardingPayloadSchema), OnboardingController.submit);
 
 // WhatsApp Expense Bot Integration & Webhooks
-router.get('/webhooks/whatsapp', WhatsAppController.verifyWebhook);
-router.post('/webhooks/whatsapp', WhatsAppController.handleWebhookMessage);
-router.post('/whatsapp/link', WhatsAppController.linkPhone);
-router.post('/whatsapp/simulate', WhatsAppController.simulateMessage);
+router.get('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.verifyWebhook);
+router.post('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.handleWebhookMessage);
+router.post('/whatsapp/link', whatsappRateLimiter, validateBody(WhatsAppLinkSchema), WhatsAppController.linkPhone);
+router.post('/whatsapp/simulate', whatsappRateLimiter, validateBody(WhatsAppSimulateSchema), WhatsAppController.simulateMessage);
 router.get('/whatsapp/status', WhatsAppController.getStatus);
 router.get('/whatsapp/test-connection', WhatsAppController.testConnection);

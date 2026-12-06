@@ -236,7 +236,7 @@ export class WhatsAppController {
       process.env.META_WA_PHONE_NUMBER_ID ||
       process.env.WHATSAPP_PHONE_NUMBER_ID ||
       process.env.PHONE_NUMBER_ID ||
-      '1463067220221626';
+      null;
 
     const verifyTokenConfigured = Boolean(
       process.env.WHATSAPP_VERIFY_TOKEN ||
@@ -244,12 +244,12 @@ export class WhatsAppController {
       process.env.META_WA_VERIFY_TOKEN
     );
 
-    if (!token) {
+    if (!token || !phoneId) {
       res.status(200).json({
         status: 'WARNING',
-        message: 'No Meta token configured in environment variables. Set META_API_TOKEN on Render.',
-        tokenConfigured: false,
-        phoneId,
+        message: 'Meta Cloud API credentials are not fully configured in environment variables.',
+        tokenConfigured: Boolean(token),
+        phoneIdConfigured: Boolean(phoneId),
         verifyTokenConfigured,
       });
       return;
@@ -303,11 +303,11 @@ export class WhatsAppController {
       process.env.META_WA_PHONE_NUMBER_ID ||
       process.env.WHATSAPP_PHONE_NUMBER_ID ||
       process.env.PHONE_NUMBER_ID ||
-      '1463067220221626';
+      null;
 
-    if (!token) {
-      console.warn('⚠️ Meta Cloud API token missing. Set META_API_TOKEN or WHATSAPP_CLOUD_API_TOKEN in environment.');
-      return { sent: false, error: 'Meta API token missing in environment variables.' };
+    if (!token || !phoneId) {
+      console.warn('⚠️ Meta Cloud API credentials missing in environment.');
+      return { sent: false, error: 'Meta API credentials missing in environment variables.' };
     }
 
     try {

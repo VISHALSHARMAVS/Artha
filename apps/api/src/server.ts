@@ -18,8 +18,10 @@ try {
 import { router as apiRoutes } from './routes/index.js';
 import { WhatsAppController } from './controllers/whatsapp.controller.js';
 import { requestLogger } from './middleware/logger.js';
-import { authMiddleware, DEFAULT_USER_ID } from './middleware/auth.js';
+import { authMiddleware } from './middleware/auth.js';
 import { errorHandler } from './middleware/error-handler.js';
+import { securityHeaders } from './middleware/security-headers.js';
+import { whatsappRateLimiter } from './middleware/rate-limit.js';
 import { getDb } from './database/db.js';
 import { runSeed, seedSystemCategories } from './database/seed.js';
 
@@ -32,8 +34,34 @@ if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+const defaultAllowedOrigins =
+  process.env.NODE_ENV === 'production'
+    ? ['https://artha-n39x.onrender.com']
+    : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000', 'http://localhost:3001'];
+
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set(configuredOrigins.length > 0 ? configuredOrigins : defaultAllowedOrigins);
+
 // Global Middleware
-app.use(cors());
+app.set('trust proxy', 1);
+app.use(securityHeaders);
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow non-browser / same-origin requests without Origin header
+    if (!origin || allowedOrigins.has(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error('Not allowed by CORS policy'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
 app.use(express.json({
   limit: '1mb',
   verify: (req, _res, body) => {
@@ -68,8 +96,8 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/v1', apiRoutes);
 
 // Root aliases for Meta WhatsApp Webhook configuration (supports both /webhooks/whatsapp and /api/v1/webhooks/whatsapp)
-app.get('/webhooks/whatsapp', WhatsAppController.verifyWebhook);
-app.post('/webhooks/whatsapp', WhatsAppController.handleWebhookMessage);
+app.get('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.verifyWebhook);
+app.post('/webhooks/whatsapp', whatsappRateLimiter, WhatsAppController.handleWebhookMessage);
 app.get('/whatsapp/test-connection', WhatsAppController.testConnection);
 
 // Optional static frontend serving for unified single-service deployment
@@ -96,8 +124,6 @@ app.use(errorHandler);
 // Initialize static lookup data without reseeding or overwriting user data.
 try {
   const db = getDb();
-  db.prepare("UPDATE users SET password_hash = '', password_salt = '' WHERE id IN (?, 'usr_founder_vishal')")
-    .run(DEFAULT_USER_ID);
   seedSystemCategories();
 
   const userCheck = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };

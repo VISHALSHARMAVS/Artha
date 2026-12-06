@@ -242,3 +242,35 @@ export const BatchImportStatementSchema = z.object({
 });
 export type BatchImportStatementDTO = z.infer<typeof BatchImportStatementSchema>;
 
+// Loan simulation & preview schemas
+export const LoanPreviewSchema = z.object({
+  principal_paise: z.number().int().positive('Principal must be a positive integer in paise'),
+  annual_interest_rate: z.number().min(0, 'Interest rate cannot be negative').max(100, 'Interest rate cannot exceed 100%'),
+  tenure_months: z.number().int().positive('Tenure must be at least 1 month').max(600, 'Tenure cannot exceed 600 months'),
+});
+export type LoanPreviewDTO = z.infer<typeof LoanPreviewSchema>;
+
+export const SimulatePrepaymentSchema = z.object({
+  loan_id: z.string().min(1, 'Loan ID is required'),
+  extra_monthly_paise: z.number().int().nonnegative('Extra monthly prepayment cannot be negative'),
+});
+export type SimulatePrepaymentDTO = z.infer<typeof SimulatePrepaymentSchema>;
+
+// Category suggestion schema
+export const CategorySuggestSchema = z.object({
+  description: z.string().max(200).optional().default(''),
+  type: TransactionTypeEnum.optional(),
+});
+export type CategorySuggestDTO = z.infer<typeof CategorySuggestSchema>;
+
+// WhatsApp API schemas
+export const WhatsAppLinkSchema = z.object({
+  phone_number: z.string().trim().min(7, 'Enter a valid phone number').max(20),
+});
+export type WhatsAppLinkDTO = z.infer<typeof WhatsAppLinkSchema>;
+
+export const WhatsAppSimulateSchema = z.object({
+  message: z.string().trim().min(1, 'Message cannot be empty').max(2000, 'Message is too long'),
+});
+export type WhatsAppSimulateDTO = z.infer<typeof WhatsAppSimulateSchema>;
+

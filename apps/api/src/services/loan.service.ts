@@ -5,6 +5,7 @@ import { CategoryRepository } from '../repositories/category.repository.js';
 import { LoanCalculator } from '@artha/domain';
 import type { CreateLoanDTO } from '@artha/domain';
 import { transaction } from '../database/db.js';
+import { AppError } from '../middleware/error-handler.js';
 
 export class LoanService {
   static getLoans(userId: string): LoanRecord[] {
@@ -14,7 +15,7 @@ export class LoanService {
   static getAmortizationSchedule(loanId: string, userId: string) {
     const loan = LoanRepository.findById(loanId, userId);
     if (!loan) {
-      throw new Error('Loan not found');
+      throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
     }
 
     return LoanCalculator.generateSchedule({
@@ -129,7 +130,7 @@ export class LoanService {
   static simulatePrepayment(loanId: string, extraMonthlyPrepaymentPaise: number, userId: string) {
     const loan = LoanRepository.findById(loanId, userId);
     if (!loan) {
-      throw new Error('Loan not found');
+      throw new AppError('Loan not found', 404, 'LOAN_NOT_FOUND');
     }
 
     return LoanCalculator.simulatePrepayment(
