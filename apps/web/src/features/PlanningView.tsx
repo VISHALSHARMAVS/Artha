@@ -11,6 +11,7 @@ export const PlanningView: React.FC = () => {
   const [education, setEducation] = useState<any[]>([]);
   const [scenarioRes, setScenarioRes] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [incomeInr, setIncomeInr] = useState('1500000');
   const [ded80cInr, setDed80cInr] = useState('150000');
@@ -24,26 +25,37 @@ export const PlanningView: React.FC = () => {
         setFire(f);
         setEducation(e);
       })
+      .catch((err) => setError(err?.message || 'Failed to load planning telemetry'))
       .finally(() => setLoading(false));
   }, []);
 
   const handleRecalcTax = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.compareTaxCustom({
-      annual_gross_income_paise: Math.round(Number(incomeInr || 0) * 100),
-      deduction_80c_paise: Math.round(Number(ded80cInr || 0) * 100),
-      is_salaried: true,
-    });
-    setTax(res);
+    setError(null);
+    try {
+      const res = await api.compareTaxCustom({
+        annual_gross_income_paise: Math.round(Number(incomeInr || 0) * 100),
+        deduction_80c_paise: Math.round(Number(ded80cInr || 0) * 100),
+        is_salaried: true,
+      });
+      setTax(res);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to calculate tax comparison');
+    }
   };
 
   const handleSimulate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.simulateScenario({
-      delta_monthly_expense_paise: Math.round(Number(deltaExpenseInr || 0) * 100),
-      delta_monthly_sip_paise: Math.round(Number(deltaSipInr || 0) * 100),
-    });
-    setScenarioRes(res);
+    setError(null);
+    try {
+      const res = await api.simulateScenario({
+        delta_monthly_expense_paise: Math.round(Number(deltaExpenseInr || 0) * 100),
+        delta_monthly_sip_paise: Math.round(Number(deltaSipInr || 0) * 100),
+      });
+      setScenarioRes(res);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to run scenario simulation');
+    }
   };
 
   if (loading) {
@@ -60,6 +72,12 @@ export const PlanningView: React.FC = () => {
           FY 2025-26 Old vs New Tax Regime optimizer, inflation-adjusted FIRE readiness, and non-mutating what-if simulator.
         </p>
       </div>
+
+      {error && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-950/30 p-3 text-sm text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      )}
 
       {/* Tax Comparison */}
       <Card className="p-5 space-y-4">

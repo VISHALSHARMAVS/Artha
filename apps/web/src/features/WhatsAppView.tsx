@@ -142,8 +142,11 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
 
       setMessages((prev) => [...prev, botMsg]);
 
-      // If transaction was recorded, notify parent to refresh balances & transactions
-      if (res.result.action === 'TRANSACTION_RECORDED' && onTransactionLogged) {
+      // If ledger changed, notify parent to refresh balances & transactions
+      if (
+        ['TRANSACTION_RECORDED', 'BATCH_TRANSACTIONS_RECORDED', 'TRANSACTION_UNDONE', 'SPLIT_RECORDED', 'SPLIT_SETTLED'].includes(res.result.action) &&
+        onTransactionLogged
+      ) {
         onTransactionLogged();
       }
     } catch (err: any) {

@@ -40,10 +40,13 @@ export class PlanningService {
       UserRepository.getSalaryProfile(userId),
     ]);
 
-    const monthlyExpensePaise = Math.max(
+    let monthlyExpensePaise = Math.max(
       salaryProfile?.essential_living_expenses_paise ?? 0,
       overview.answers.expense_mtd_paise
     );
+    if (monthlyExpensePaise === 0 && profile.annual_gross_income_paise > 0) {
+      monthlyExpensePaise = Math.round((profile.annual_gross_income_paise / 12) * 0.5);
+    }
     const monthlySipPaise = goals.reduce((s, g) => s + g.monthly_sip_paise, 0) ||
       (salaryProfile?.monthly_savings_target_paise ?? 0);
 

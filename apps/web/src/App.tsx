@@ -108,8 +108,13 @@ export const App: React.FC = () => {
     refreshAllData();
   };
 
-  const refreshAllData = async () => {
-    setLoading(true);
+  const lastRefreshRef = React.useRef<number>(0);
+
+  const refreshAllData = async (silent = false) => {
+    lastRefreshRef.current = Date.now();
+    if (!silent) {
+      setLoading(true);
+    }
     setOverviewError(null);
     try {
       // 12-second timeout to prevent permanent loading hang if server connection drops
@@ -135,9 +140,13 @@ export const App: React.FC = () => {
       setOverviewError(null);
     } catch (err: any) {
       console.error('Data refresh error:', err);
-      setOverviewError(err?.message || 'Unable to retrieve financial telemetry. Please try again.');
+      if (!silent) {
+        setOverviewError(err?.message || 'Unable to retrieve financial telemetry. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -152,6 +161,27 @@ export const App: React.FC = () => {
       setLoading(false);
     }
   }, []);
+
+  // Auto-refresh Overview silently when switching back to dashboard or returning to tab
+  useEffect(() => {
+    if (currentTab === 'dashboard' && overview !== null) {
+      void refreshAllData(true);
+    }
+  }, [currentTab]);
+
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === 'visible' && currentTab !== 'landing' && Date.now() - lastRefreshRef.current > 3000) {
+        void refreshAllData(true);
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [currentTab]);
 
   // Keyboard shortcut: Press 'e' or 'E' anywhere to open Quick Record (Journey B)
   useEffect(() => {
