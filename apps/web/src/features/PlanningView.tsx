@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calculator, Flame, Sliders, BookOpen } from 'lucide-react';
+import { Calculator, Flame, Sliders, BookOpen, X, CheckCircle2, ArrowRight } from 'lucide-react';
 import { api, formatPaise } from '../lib/api.js';
 import { Card } from '../components/ui/Card.js';
 import { Button } from '../components/ui/Button.js';
@@ -9,6 +9,7 @@ export const PlanningView: React.FC = () => {
   const [tax, setTax] = useState<any>(null);
   const [fire, setFire] = useState<any>(null);
   const [education, setEducation] = useState<any[]>([]);
+  const [selectedLesson, setSelectedLesson] = useState<any | null>(null);
   const [scenarioRes, setScenarioRes] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -194,17 +195,85 @@ export const PlanningView: React.FC = () => {
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {education.map((lesson) => (
-            <div key={lesson.id} className="rounded-lg border border-slate-200 dark:border-slate-700 p-4 space-y-1.5">
+            <button
+              key={lesson.id}
+              type="button"
+              onClick={() => setSelectedLesson(lesson)}
+              className="text-left rounded-lg border border-slate-200 dark:border-slate-700 p-4 space-y-1.5 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-indigo-600">{lesson.category}</span>
                 <span className="text-xs text-slate-400">{lesson.readTimeMinutes} min read</span>
               </div>
               <p className="text-sm font-semibold text-slate-900 dark:text-white">{lesson.title}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400">{lesson.summary}</p>
-            </div>
+              <div className="pt-1 flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                <span>Read guide</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </button>
           ))}
         </div>
       </Card>
+
+      {/* Education Reader Modal */}
+      {selectedLesson && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSelectedLesson(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1e1e1e] p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="neutral">{selectedLesson.category}</Badge>
+                  <span className="text-xs text-slate-400">{selectedLesson.readTimeMinutes} min read</span>
+                </div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-2">
+                  {selectedLesson.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLesson(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600"
+                aria-label="Close article"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {selectedLesson.summary}
+            </p>
+
+            {Array.isArray(selectedLesson.keyTakeaways) && selectedLesson.keyTakeaways.length > 0 && (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 space-y-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Key Actionable Takeaways
+                </p>
+                <ul className="space-y-2">
+                  {selectedLesson.keyTakeaways.map((point: string, i: number) => (
+                    <li key={i} className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <Button size="sm" onClick={() => setSelectedLesson(null)}>
+                Got it
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
