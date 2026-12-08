@@ -19,6 +19,9 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
   const [phoneNumberInput, setPhoneNumberInput] = useState('');
   const [isLinking, setIsLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [otpPhone, setOtpPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [chatLink, setChatLink] = useState('');
   const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
 
 
@@ -39,6 +42,15 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
     try {
       const data = await api.getWhatsAppStatus();
       setStatus(data);
+      if (data.whatsapp_linked) {
+        setLinkSuccess((prev) =>
+          prev && prev.includes('Send LINK')
+            ? `WhatsApp number ${data.phone_number} is verified and active.`
+            : prev
+        );
+        setOtpPhone('');
+        setChatLink('');
+      }
       if (data.phone_number) {
         const cleanDigits = data.phone_number.replace(/\D/g, '').slice(-10);
         setPhoneNumberInput(cleanDigits);
@@ -65,7 +77,7 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
   const handleLinkPhone = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanDigits = phoneNumberInput.replace(/\D/g, '');
-    if (!cleanDigits) {
+    if (cleanDigits.length !== 10) {
       setLinkError('Please enter a valid 10-digit mobile number.');
       return;
     }
@@ -73,9 +85,12 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
     setIsLinking(true);
     setLinkError(null);
     setLinkSuccess(null);
+    setOtpPhone(''); setChatLink(''); setCode('');
 
     try {
       const res = await api.linkWhatsAppPhone(cleanDigits);
+      setOtpPhone(res.mode === 'outbound' ? res.phone_number : '');
+      if (res.bot_phone && res.verification_code) setChatLink(`https://wa.me/${res.bot_phone}?text=${encodeURIComponent('LINK ' + res.verification_code)}`);
       setLinkSuccess(res.message);
       await fetchStatus();
     } catch (err: any) {
@@ -235,6 +250,7 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
               {linkSuccess && (
                 <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 text-xs">
                   {linkSuccess}
+                  {chatLink && <a className="block underline" href={chatLink} target="_blank" rel="noreferrer">Open Artha in WhatsApp</a>}
                 </div>
               )}
 
@@ -246,6 +262,20 @@ export const WhatsAppView: React.FC<WhatsAppViewProps> = ({ onTransactionLogged 
                 {isLinking ? 'Preparing verification...' : status?.whatsapp_linked ? 'Update WhatsApp Number' : 'Link WhatsApp Number'}
               </button>
             </form>
+            {otpPhone && <form className="mt-4 space-y-2" onSubmit={async e => {
+              e.preventDefault(); setIsLinking(true); setLinkError(null);
+              try {
+                await api.confirmWhatsAppCode(otpPhone, code);
+                setOtpPhone(''); setCode(''); setLinkSuccess('WhatsApp number verified.'); await fetchStatus();
+              } catch (err) { setLinkError(err instanceof Error ? err.message : 'Verification failed.'); }
+              finally { setIsLinking(false); }
+            }}>
+              <label className="block">WhatsApp verification code
+                <input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
+                  className="block border rounded p-2" value={code} onChange={e => setCode(e.target.value)} />
+              </label>
+              <button disabled={isLinking} type="submit" className="underline">Verify number</button>
+            </form>}
           </div>
 
           {/* Card 2: How to Text Artha / Command Cheatsheet */}
