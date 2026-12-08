@@ -18,9 +18,11 @@ export class OnboardingService {
    * dedupes salary credits without duplicating transactions or accounts.
    */
   static async completeOnboarding(dto: OnboardingPayloadDTO, userId: string) {
+    let stage = 'begin_transaction';
     return transaction(async () => {
       const db = getDb();
 
+      stage = 'user_profile';
       // 1. Create or update user profile
       let user = await UserRepository.findById(userId);
       if (!user) {
@@ -34,6 +36,7 @@ export class OnboardingService {
         user = (await UserRepository.findById(userId))!;
       }
 
+      stage = 'primary_account';
       // 2. Primary Financial Account:
       // If an account with the same name already exists for this user, reuse and update it.
       // Otherwise, create a new financial account.
@@ -67,6 +70,7 @@ export class OnboardingService {
         });
       }
 
+      stage = 'salary_profile';
       // 3. Record or update salary profile
       const salaryProfileId = `sal_${crypto.randomUUID().slice(0, 8)}`;
       await UserRepository.upsertSalaryProfile({
@@ -83,60 +87,67 @@ export class OnboardingService {
         monthly_savings_target_paise: dto.salary_profile.monthly_savings_target_paise ?? 0,
       });
 
+      stage = 'salary_transaction';
       // 4. Record or update salary transaction (IDEMPOTENT — only 1 salary transaction per month)
-      const salaryCategory = await CategoryRepository.findByName('Salary & Income', userId);
       const today = DateIST.toDateString();
       const currentMonthPrefix = today.slice(0, 7);
 
-      // Find any salary transactions in the current month
-      const existingSalaryTxs = await db.queryAll<{ id: string; amount_paise: number }>(`
-        SELECT id, amount_paise FROM transactions 
-        WHERE user_id = ? 
-          AND type = 'INCOME' 
-          AND (category_id = ? OR description LIKE 'Salary%')
-          AND transaction_date LIKE ?
-        ORDER BY created_at ASC
-      `, [userId, salaryCategory?.id || '', `${currentMonthPrefix}%`]);
+      // A zero salary is valid profile data, but ledger transactions must be positive.
+      // Do not create, update or delete actual income entries when the configured salary is zero.
+      if (dto.salary_profile.net_monthly_salary_paise > 0) {
+        const salaryCategory = await CategoryRepository.findByName('Salary & Income', userId);
 
-      if (existingSalaryTxs.length > 0) {
-        // Keep the primary salary transaction and update its amount and description
-        const primaryTx = existingSalaryTxs[0];
-        await db.execute(`
-          UPDATE transactions 
-          SET amount_paise = ?, 
-              description = ?, 
-              account_id = ?,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND user_id = ?
-        `, [
-          dto.salary_profile.net_monthly_salary_paise,
-          `Salary — ${dto.salary_profile.employer_name}`,
-          accountId,
-          primaryTx.id,
-          userId
-        ]);
+        // Find any salary transactions in the current month
+        const existingSalaryTxs = await db.queryAll<{ id: string; amount_paise: number }>(`
+          SELECT id, amount_paise FROM transactions 
+          WHERE user_id = ? 
+            AND type = 'INCOME' 
+            AND (category_id = ? OR description LIKE 'Salary%')
+            AND transaction_date LIKE ?
+          ORDER BY created_at ASC
+        `, [userId, salaryCategory?.id || '', `${currentMonthPrefix}%`]);
 
-        // Delete any duplicate salary transactions that were previously created by re-running setup
-        if (existingSalaryTxs.length > 1) {
-          for (let i = 1; i < existingSalaryTxs.length; i++) {
-            await db.execute('DELETE FROM transactions WHERE id = ? AND user_id = ?', [existingSalaryTxs[i].id, userId]);
+        if (existingSalaryTxs.length > 0) {
+          // Keep the primary salary transaction and update its amount and description
+          const primaryTx = existingSalaryTxs[0];
+          await db.execute(`
+            UPDATE transactions 
+            SET amount_paise = ?, 
+                description = ?, 
+                account_id = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+          `, [
+            dto.salary_profile.net_monthly_salary_paise,
+            `Salary — ${dto.salary_profile.employer_name}`,
+            accountId,
+            primaryTx.id,
+            userId
+          ]);
+
+          // Delete any duplicate salary transactions that were previously created by re-running setup
+          if (existingSalaryTxs.length > 1) {
+            for (let i = 1; i < existingSalaryTxs.length; i++) {
+              await db.execute('DELETE FROM transactions WHERE id = ? AND user_id = ?', [existingSalaryTxs[i].id, userId]);
+            }
           }
+        } else {
+          // Only create an initial salary transaction if none exists for this month
+          await TransactionRepository.create({
+            id: `tx_sal_${crypto.randomUUID().slice(0, 8)}`,
+            user_id: userId,
+            account_id: accountId,
+            category_id: salaryCategory?.id,
+            type: 'INCOME',
+            amount_paise: dto.salary_profile.net_monthly_salary_paise,
+            description: `Salary — ${dto.salary_profile.employer_name}`,
+            notes: 'Monthly salary credited',
+            transaction_date: today,
+          });
         }
-      } else {
-        // Only create an initial salary transaction if none exists for this month
-        await TransactionRepository.create({
-          id: `tx_sal_${crypto.randomUUID().slice(0, 8)}`,
-          user_id: userId,
-          account_id: accountId,
-          category_id: salaryCategory?.id,
-          type: 'INCOME',
-          amount_paise: dto.salary_profile.net_monthly_salary_paise,
-          description: `Salary — ${dto.salary_profile.employer_name}`,
-          notes: 'Monthly salary credited',
-          transaction_date: today,
-        });
       }
 
+      stage = 'recurring_obligations';
       // 5. Replace recurring obligations cleanly (deactivate previous, insert current)
       await db.execute('UPDATE recurring_obligations SET is_active = 0 WHERE user_id = ?', [userId]);
 
@@ -161,22 +172,33 @@ export class OnboardingService {
         });
       }
 
+      stage = 'password_update';
       // 6. If a password was provided during onboarding, hash and save it so user can log in later
       if (dto.password && dto.password.length >= 6) {
         const { hash, salt } = Security.hashPassword(dto.password);
         await UserRepository.setPassword(userId, hash, salt, dto.full_name);
       }
 
+      stage = 'session_creation';
       const { token, csrfToken } = await AuthService.createSession(user.id, user.email);
 
+      stage = 'read_saved_profile';
+      const salaryProfile = await UserRepository.getSalaryProfile(userId);
+      stage = 'commit_transaction';
       return {
         user,
         account,
-        salaryProfile: await UserRepository.getSalaryProfile(userId),
+        salaryProfile,
         obligationsCount: dto.obligations.length,
         token,
         csrfToken,
       };
+    }).catch((error: unknown) => {
+      // Log the failed stage and a structured database code, never request data or credentials.
+      const rawCode = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      const databaseCode = typeof rawCode === 'string' && /^(?:[0-9A-Z]{5}|SQLITE_[A-Z_]+|ERR_SQLITE_ERROR)$/.test(rawCode) ? rawCode : undefined;
+      console.error(JSON.stringify({ level: 'ERROR', event: 'onboarding_failed', stage, databaseCode }));
+      throw error;
     });
   }
 
