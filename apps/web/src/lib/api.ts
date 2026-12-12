@@ -303,7 +303,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return json.data;
 }
 
+export interface CardSyncAlert { id: string; bank: string; last4: string; amount_paise: number; merchant: string; transaction_date: string; status: string; reason: string | null; }
 export const api = {
+  cardSyncStatus: () => request<{connected:boolean; expires_at:string|null; alerts:CardSyncAlert[]}>('/card-sync/status'),
+  createCardSyncToken: () => request<{token:string;expires_at:string}>('/card-sync/token',{method:'POST'}),
+  revokeCardSyncToken: () => request<{revoked:boolean}>('/card-sync/token',{method:'DELETE'}),
+  dismissCardSyncAlert: (id:string) => request<{dismissed:boolean}>(`/card-sync/alerts/${id}/dismiss`,{method:'POST'}),
   // Dashboard
   getDashboardOverview: () => request<DashboardOverview>('/dashboard/overview'),
 

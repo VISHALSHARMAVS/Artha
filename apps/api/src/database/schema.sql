@@ -209,6 +209,28 @@ CREATE TABLE IF NOT EXISTS split_receivables (
 CREATE INDEX IF NOT EXISTS idx_split_user_settled ON split_receivables(user_id, is_settled);
 CREATE INDEX IF NOT EXISTS idx_split_tx ON split_receivables(transaction_id);
 
+CREATE TABLE IF NOT EXISTS card_sync_tokens (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS card_sync_alerts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_hash TEXT NOT NULL,
+    bank TEXT NOT NULL,
+    last4 TEXT NOT NULL,
+    amount_paise INTEGER NOT NULL,
+    merchant TEXT NOT NULL,
+    transaction_date TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT,
+    transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    UNIQUE(user_id,message_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_card_sync_user ON card_sync_alerts(user_id,created_at);
+
 CREATE TABLE IF NOT EXISTS whatsapp_processed_messages (id TEXT PRIMARY KEY);
 
 CREATE TABLE IF NOT EXISTS whatsapp_reply_outbox (
