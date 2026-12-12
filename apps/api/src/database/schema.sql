@@ -211,6 +211,21 @@ CREATE INDEX IF NOT EXISTS idx_split_tx ON split_receivables(transaction_id);
 
 CREATE TABLE IF NOT EXISTS whatsapp_processed_messages (id TEXT PRIMARY KEY);
 
+CREATE TABLE IF NOT EXISTS whatsapp_reply_outbox (
+    id TEXT PRIMARY KEY REFERENCES whatsapp_processed_messages(id),
+    recipient TEXT NOT NULL,
+    phone_id TEXT NOT NULL,
+    reply_text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    meta_message_id TEXT,
+    error_code INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_outbox_due ON whatsapp_reply_outbox(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_outbox_meta ON whatsapp_reply_outbox(meta_message_id);
+
 CREATE TABLE IF NOT EXISTS whatsapp_link_challenges (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -6,8 +6,18 @@ import { WhatsAppLinkService } from '../services/whatsapp-link.service.js';
 import { normalizePhoneNumber } from '../repositories/user.repository.js';
 
 import { getDb, transaction } from '../database/db.js';
+import { WhatsAppReplyOutbox } from '../services/whatsapp-reply-outbox.service.js';
+import { resolveBusinessPhoneId } from '../services/whatsapp-delivery-policy.js';
 
 export class WhatsAppController {
+  static configuredPhoneId(): string | null {
+    return process.env.META_PHONE_ID || process.env.META_PHONE_NUMBER_ID || process.env.META_WA_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID || null;
+  }
+
+  static async drainReplies(): Promise<void> {
+    await WhatsAppReplyOutbox.drain((recipient, reply, phoneId) => this.dispatchWhatsAppCloudMessage(recipient, reply, phoneId));
+  }
+
   /**
    * Meta WhatsApp Cloud API Webhook Verification Handshake (GET)
    */
@@ -69,6 +79,18 @@ export class WhatsAppController {
       let processed = 0;
       for (const entry of body.entry ?? []) {
         for (const change of entry.changes ?? []) {
+          const incomingPhoneId = change.value?.metadata?.phone_number_id;
+          const phoneId = resolveBusinessPhoneId(incomingPhoneId, WhatsAppController.configuredPhoneId(), process.env.META_WA_ALLOWED_PHONE_NUMBER_IDS || '');
+          if (!phoneId) {
+            // Preserve signed sandbox/test processing without credentials only in test mode.
+            if (process.env.NODE_ENV !== 'test') {
+              console.warn('Ignoring WhatsApp event for unconfigured business phone ID');
+              continue;
+            }
+          }
+          for (const status of change.value?.statuses ?? []) {
+            if (typeof status.id === 'string' && typeof status.status === 'string') await WhatsAppReplyOutbox.recordStatus(status.id, status.status);
+          }
           for (const msg of change.value?.messages ?? []) {
             const messageText = msg.text?.body;
             if (!msg.from || !msg.id || typeof messageText !== 'string' || messageText.length > 2000) continue;
@@ -78,16 +100,17 @@ export class WhatsAppController {
                 [msg.id]
               );
               if (!receipt.changes) return null;
-              return WhatsAppParserService.processIncomingMessage(msg.from, messageText);
+              const parsed = await WhatsAppParserService.processIncomingMessage(msg.from, messageText);
+              if (phoneId) await WhatsAppReplyOutbox.enqueue(msg.id, msg.from, phoneId, parsed.replyMessage);
+              return parsed;
             });
-            if (result) {
-              await WhatsAppController.dispatchWhatsAppCloudMessage(msg.from, result.replyMessage);
-              processed++;
-            }
+            if (result) processed++;
           }
         }
       }
       res.status(200).json({ status: processed ? 'PROCESSED' : 'ACKNOWLEDGED' });
+      // The transaction and reply are already durable; sending must not delay acknowledgement.
+      if (process.env.NODE_ENV !== 'test') void WhatsAppController.drainReplies().catch(() => console.error('WhatsApp reply outbox drain failed'));
     } catch (err: any) {
       console.error('❌ Error handling WhatsApp webhook message:', err);
       res.status(500).json({ error: 'Internal server error processing WhatsApp webhook' });
@@ -291,11 +314,14 @@ export class WhatsAppController {
   /**
    * Sends reply back to Meta WhatsApp Business Cloud API if credentials configured.
    */
-  static async dispatchWhatsAppCloudMessage(recipientPhone: string, text: string): Promise<{
+  static async dispatchWhatsAppCloudMessage(recipientPhone: string, text: string, businessPhoneId?: string): Promise<{
     sent: boolean;
     error?: string;
     metaResponse?: any;
     phoneIdUsed?: string;
+    httpStatus?: number;
+    metaCode?: number;
+    messageId?: string;
   }> {
     const token =
       process.env.META_API_TOKEN ||
@@ -306,22 +332,17 @@ export class WhatsAppController {
       process.env.WHATSAPP_ACCESS_TOKEN ||
       process.env.WHATSAPP_API_TOKEN;
 
-    const phoneId =
-      process.env.META_PHONE_ID ||
-      process.env.META_PHONE_NUMBER_ID ||
-      process.env.META_WA_PHONE_NUMBER_ID ||
-      process.env.WHATSAPP_PHONE_NUMBER_ID ||
-      process.env.PHONE_NUMBER_ID ||
-      null;
+    const phoneId = resolveBusinessPhoneId(businessPhoneId, WhatsAppController.configuredPhoneId(), process.env.META_WA_ALLOWED_PHONE_NUMBER_IDS || '');
 
     if (!token || !phoneId) {
       console.warn('⚠️ Meta Cloud API credentials missing in environment.');
-      return { sent: false, error: 'Meta API credentials missing in environment variables.' };
+      return { sent: false, error: 'Meta API credentials missing in environment variables.', httpStatus: 401 };
     }
 
     try {
       const response = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
@@ -334,16 +355,17 @@ export class WhatsAppController {
           text: { body: text },
         }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        console.error('❌ Meta Cloud API error dispatching reply:', JSON.stringify(data));
-        return { sent: false, error: data?.error?.message || 'Meta Cloud API error', metaResponse: data, phoneIdUsed: phoneId };
-      } else {
-        console.log('✅ Meta Cloud WhatsApp message dispatched successfully to +' + recipientPhone);
-        return { sent: true, metaResponse: data, phoneIdUsed: phoneId };
+        const metaCode = typeof data?.error?.code === 'number' ? data.error.code : undefined;
+        console.error('Meta Cloud API rejected reply', { httpStatus: response.status, metaCode });
+        return { sent: false, error: 'Meta Cloud API rejected reply', httpStatus: response.status, metaCode, phoneIdUsed: phoneId };
       }
+      const messageId = data?.messages?.[0]?.id;
+      if (typeof messageId !== 'string') return { sent: false, error: 'Meta returned no message ID', httpStatus: 502, phoneIdUsed: phoneId };
+      return { sent: true, messageId, phoneIdUsed: phoneId };
     } catch (error: any) {
-      console.error('❌ Meta Cloud API dispatch failed (network error):', error);
+      console.error('Meta Cloud API dispatch failed (network error)');
       return { sent: false, error: error.message || 'Network error dispatching to Meta API', phoneIdUsed: phoneId };
     }
   }

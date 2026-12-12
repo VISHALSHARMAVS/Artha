@@ -169,7 +169,14 @@ if (!isTest) {
         console.log(`💼 API v1 base: http://localhost:${PORT}/api/v1`);
       });
 
+      const replyTimer = setInterval(() => {
+        void WhatsAppController.drainReplies().catch(() => console.error('WhatsApp reply outbox drain failed'));
+      }, 15_000);
+      replyTimer.unref();
+      void WhatsAppController.drainReplies().catch(() => console.error('WhatsApp reply outbox startup drain failed'));
+
       const shutdown = async (signal: string) => {
+        clearInterval(replyTimer);
         console.log(`Received ${signal}; shutting down gracefully...`);
         server.close(async () => {
           await DatabaseService.close();
