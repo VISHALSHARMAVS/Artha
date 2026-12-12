@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CardSyncPanel } from '../components/CardSyncPanel.js';
 import { Account, formatPaise, api } from '../lib/api.js';
 import { Card } from '../components/ui/Card.js';
 import { Button } from '../components/ui/Button.js';
@@ -134,6 +135,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ accounts, onRefresh 
           Add financial account
         </Button>
       </div>
+
+      <CardSyncPanel />
 
       {viewError && (
         <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-xl flex items-center justify-between gap-2 caption-2 text-red-700 dark:text-red-300">

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { CardSyncController } from '../controllers/card-sync.controller.js';
 import { AuthController } from '../controllers/auth.controller.js';
 import { DashboardController } from '../controllers/dashboard.controller.js';
 import { AccountController } from '../controllers/account.controller.js';
@@ -72,6 +73,13 @@ router.get('/accounts', AccountController.list);
 router.get('/accounts/:id', AccountController.getById);
 router.post('/accounts', validateBody(CreateAccountSchema), AccountController.create);
 router.delete('/accounts/:id', AccountController.delete);
+
+// Card alert ingestion (scoped token only on ingest; account session on management)
+router.post('/card-sync/ingest', whatsappRateLimiter, CardSyncController.ingest);
+router.get('/card-sync/status', CardSyncController.status);
+router.post('/card-sync/token', whatsappRateLimiter, CardSyncController.create);
+router.delete('/card-sync/token', CardSyncController.revoke);
+router.post('/card-sync/alerts/:id/dismiss', CardSyncController.dismiss);
 
 // Transactions
 router.get('/transactions', TransactionController.list);
